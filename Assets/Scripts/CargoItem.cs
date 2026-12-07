@@ -4,6 +4,7 @@ using UnityEngine;
 using TMPro;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Filtering;
 
 [RequireComponent(typeof(Rigidbody), typeof(XRGrabInteractable), typeof(BoxCollider))]
 public class CargoItem : MonoBehaviour
@@ -28,6 +29,11 @@ public class CargoItem : MonoBehaviour
     [Header("Debug color (optional)")]
     public Renderer rend;
 
+    [Header("Visual mesh (optional)")]
+    [Tooltip("Model shown instead of the plain cube. It is stretched to the box's real size; the cube collider stays the physics shape.")]
+    public GameObject visualPrefab;
+    [Range(0f, 1f)] public float stateTint = 0.5f;
+
     [Header("Result (read-only)")]
     public bool isHeld;
     public bool isHovered;
@@ -41,7 +47,31 @@ public class CargoItem : MonoBehaviour
 
     public event System.Action Settled;
 
+    /// <summary>Handling marks (this way up, fragile, do not stack, max load on top).</summary>
+    public CargoHandling.Rules Handling { get; private set; }
+    /// <summary>Stacking rule this box breaks where it stands (null if none). Updated by Evaluate.</summary>
+    public string StackViolation { get; private set; }
+
     public static readonly List<CargoItem> all = new List<CargoItem>();
+
+    /// <summary>Bumped whenever cargo is picked up, placed or reset, so straps know to re-drape.</summary>
+    public static int LayoutVersion { get; private set; }
+    public static void MarkLayoutChanged() => LayoutVersion++;
+
+    /// <summary>Colour of the current state (held, hovered, form-fit...). Read by CargoTwin.</summary>
+    public Color StateColor { get; private set; } = Color.white;
+    public bool HasVisual => visualRends != null && visualRends.Length > 0;
+    public float CurrentTintStrength { get; private set; }
+
+    float lastThudTime = -1f;
+    int lastEvalLayout = -1;
+    static readonly RaycastHit[] evalHits = new RaycastHit[16];
+    static readonly HashSet<CargoItem> formFitVisited = new HashSet<CargoItem>();
+    Renderer[] visualRends;
+    Color[] visualBaseColors;
+    MaterialPropertyBlock tintBlock;
+    XRSelectFilterDelegate strapLockFilter;
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
     struct Foot { public float x, z, ex, ez, y, hy; public CargoItem who; }
     readonly List<Foot> feet = new List<Foot>();
@@ -63,6 +93,9 @@ public class CargoItem : MonoBehaviour
     Vector3 previewPos;
     Quaternion previewRot;
     CargoItem previewSupport;
+    string previewProblem;
+    CargoItem problemFor;
+    int problemLayout = -1;
     int placeMask;
 
     // Floating hover/grab spec tooltip
@@ -82,16 +115,107 @@ public class CargoItem : MonoBehaviour
         placeMask = LayerMask.GetMask("Truck", "Cargo");
     }
 
-    public void Configure(Vector3 realSize, float mass)
+    public void Configure(Vector3 realSize, float mass, GameObject visual = null)
     {
         realSizeM = realSize;
         massKg = mass;
         transform.localScale = realSizeM * miniScale;
+        if (visual != null) visualPrefab = visual;
+        BuildVisual();
+        MarkLayoutChanged();
+    }
+
+    // ---------- Visual mesh ----------
+
+    void BuildVisual()
+    {
+        if (visualPrefab == null || HasVisual) return;
+
+        visualRends = AttachVisual(transform, visualPrefab, realSizeM);
+        if (visualRends.Length == 0) return;
+
+        visualBaseColors = BaseColors(visualRends);
+        tintBlock = new MaterialPropertyBlock();
+        if (rend != null) rend.enabled = false;   // hide the plain cube, keep it for colour bookkeeping
+        UpdateColor();
+    }
+
+    public static Color[] BaseColors(Renderer[] rends)
+    {
+        var cols = new Color[rends.Length];
+        for (int i = 0; i < rends.Length; i++)
+        {
+            var m = rends[i].sharedMaterial;
+            cols[i] = m != null && m.HasProperty(BaseColorId) ? m.GetColor(BaseColorId) : Color.white;
+        }
+        return cols;
+    }
+
+    /// <summary>
+    /// Instantiates the model under <paramref name="parent"/> (a unit cube scaled to size)
+    /// and stretches it to fill that cube exactly. Colliders on the model are removed.
+    /// </summary>
+    public static Renderer[] AttachVisual(Transform parent, GameObject prefab, Vector3 targetSize)
+    {
+        var inst = Instantiate(prefab);
+        inst.name = "Visual_" + prefab.name;
+        foreach (var c in inst.GetComponentsInChildren<Collider>(true)) DestroyImmediate(c);
+        foreach (var r in inst.GetComponentsInChildren<Rigidbody>(true)) DestroyImmediate(r);
+
+        // Bounds of all meshes, in the model's own root space
+        inst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        inst.transform.localScale = Vector3.one;
+        Bounds b = new Bounds();
+        bool any = false;
+        foreach (var mf in inst.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (mf.sharedMesh == null) continue;
+            var mb = mf.sharedMesh.bounds;
+            for (int k = 0; k < 8; k++)
+            {
+                Vector3 sign = new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1);
+                Vector3 w = inst.transform.InverseTransformPoint(mf.transform.TransformPoint(mb.center + Vector3.Scale(mb.extents, sign)));
+                if (!any) { b = new Bounds(w, Vector3.zero); any = true; } else b.Encapsulate(w);
+            }
+        }
+        if (!any) { Destroy(inst); return new Renderer[0]; }
+
+        // Turn the model 90 degrees if its long side doesn't match the box's long side (less stretching)
+        bool modelLongX = b.size.x >= b.size.z;
+        bool boxLongX = targetSize.x >= targetSize.z;
+        Quaternion rot = modelLongX == boxLongX ? Quaternion.identity : Quaternion.Euler(0f, 90f, 0f);
+
+        Vector3 inv = new Vector3(1f / Mathf.Max(b.size.x, 1e-4f), 1f / Mathf.Max(b.size.y, 1e-4f), 1f / Mathf.Max(b.size.z, 1e-4f));
+        inst.transform.SetParent(parent, false);
+        inst.transform.localRotation = rot;
+        inst.transform.localScale = inv;
+        inst.transform.localPosition = -(rot * Vector3.Scale(b.center, inv));
+
+        foreach (var t in inst.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = parent.gameObject.layer;
+        return inst.GetComponentsInChildren<Renderer>(true);
+    }
+
+    /// <summary>Applies the state colour as a partial tint over the model's own colours.</summary>
+    public static void ApplyTint(Renderer[] rends, Color[] baseColors, MaterialPropertyBlock block, Color state, float strength)
+    {
+        if (rends == null) return;
+        for (int i = 0; i < rends.Length; i++)
+        {
+            if (rends[i] == null) continue;
+            Color baseC = baseColors != null && i < baseColors.Length ? baseColors[i] : Color.white;
+            rends[i].GetPropertyBlock(block);
+            block.SetColor(BaseColorId, Color.Lerp(baseC, baseC * state, strength));
+            rends[i].SetPropertyBlock(block);
+        }
     }
 
     void OnEnable()
     {
         all.Add(this);
+        MarkLayoutChanged();
+        // Strapped cargo can still be hovered (tooltip) but not picked up until the strap is removed
+        strapLockFilter ??= new XRSelectFilterDelegate((_, __) => !IsStrapped());
+        grab.selectFilters.Add(strapLockFilter);
         grab.selectEntered.AddListener(OnGrabbed);
         grab.selectExited.AddListener(OnReleased);
         grab.hoverEntered.AddListener(OnHoverIn);
@@ -101,6 +225,8 @@ public class CargoItem : MonoBehaviour
     void OnDisable()
     {
         all.Remove(this);
+        MarkLayoutChanged();
+        if (strapLockFilter != null) grab.selectFilters.Remove(strapLockFilter);
         grab.selectEntered.RemoveListener(OnGrabbed);
         grab.selectExited.RemoveListener(OnReleased);
         grab.hoverEntered.RemoveListener(OnHoverIn);
@@ -111,6 +237,9 @@ public class CargoItem : MonoBehaviour
     {
         startPos = transform.position;
         startRot = transform.rotation;
+        Handling = CargoHandling.For(name, massKg);
+        CargoHandling.BuildLabels(this);
+        BuildVisual();
         CreateGhost();
         CreateTooltip();
         Invoke(nameof(Evaluate), settleDelay);
@@ -152,11 +281,14 @@ public class CargoItem : MonoBehaviour
             {
                 settledSent = true;
                 LockInPlace();
+                MarkLayoutChanged();
                 Settled?.Invoke();
             }
         }
 
-        if (!isHeld && Time.time > nextEval && rb.linearVelocity.sqrMagnitude < 0.01f)
+        // Re-check periodically, but skip resting boxes when nothing on the bed has changed
+        if (!isHeld && Time.time > nextEval && rb.linearVelocity.sqrMagnitude < 0.01f
+            && (!rb.isKinematic || lastEvalLayout != LayoutVersion))
         {
             Evaluate();
             nextEval = Time.time + 0.5f;
@@ -169,8 +301,18 @@ public class CargoItem : MonoBehaviour
         UpdateTooltip();
     }
 
+    void OnCollisionEnter(Collision c)
+    {
+        if (isHeld || c.contactCount == 0 || Time.time - lastThudTime < 0.2f) return;
+        float v = c.relativeVelocity.magnitude;
+        if (v < 0.35f) return;
+        lastThudTime = Time.time;
+        Sfx.PlayThud(c.GetContact(0).point, massKg, v / 1.5f);
+    }
+
     void ReturnToStart()
     {
+        MarkLayoutChanged();
         stackedOn = null;
         rb.isKinematic = false;
         rb.linearVelocity = Vector3.zero;
@@ -195,11 +337,22 @@ public class CargoItem : MonoBehaviour
         previewRot = rot;
         previewSupport = support;
 
+        // Stacking rules: only recheck when the box underneath (or the layout) changes
+        if (support != problemFor || LayoutVersion != problemLayout)
+        {
+            problemFor = support;
+            problemLayout = LayoutVersion;
+            string p = previewValid ? CargoHandling.StackProblem(this, support) : null;
+            if (p != previewProblem) { previewProblem = p; RefreshTooltipText(); }
+        }
+        bool warnStack = previewProblem != null && SessionState.ShowHints;
+
         if (!overBed) { ghost.gameObject.SetActive(false); return; }
 
         ghost.gameObject.SetActive(true);
         ghost.SetPositionAndRotation(pos, rot);
         Color c = blocked ? new Color(0.9f, 0.2f, 0.2f, 0.45f)
+                : warnStack ? new Color(1f, 0.55f, 0.1f, 0.5f)
                 : flush ? new Color(0.25f, 0.85f, 0.35f, 0.45f)
                 : new Color(0.95f, 0.95f, 0.95f, 0.4f);
         if (ghostRend.material.color != c) ghostRend.material.color = c;
@@ -210,11 +363,16 @@ public class CargoItem : MonoBehaviour
 
     void OnGrabbed(SelectEnterEventArgs args)
     {
+        MarkLayoutChanged();
         stillTime = 0f;
         settledSent = false;
         isHeld = true;
         previewValid = false;
         previewBlocked = false;
+        previewProblem = null;
+        problemFor = null;
+        problemLayout = -1;
+        StackViolation = null;
         stackedOn = null;
         CancelInvoke(nameof(Evaluate));
         onBed = onMat = formFitFront = false;
@@ -226,6 +384,7 @@ public class CargoItem : MonoBehaviour
     void OnReleased(SelectExitEventArgs args)
     {
         isHeld = false;
+        MarkLayoutChanged();
         if (ghost != null) ghost.gameObject.SetActive(false);
         if (previewValid) ApplyPlacement();
         else if (previewBlocked) ReturnToStart();
@@ -245,6 +404,9 @@ public class CargoItem : MonoBehaviour
         Physics.SyncTransforms();
         LockInPlace();
         stackedOn = previewSupport;
+        MarkLayoutChanged();
+        Sfx.PlayThud(transform.position, massKg, 1f);
+        lastThudTime = Time.time;
 
         settledSent = true;
         Evaluate();
@@ -291,7 +453,7 @@ public class CargoItem : MonoBehaviour
         Destroy(bg.GetComponent<Collider>());
         bg.transform.SetParent(tooltipRoot, false);
         bg.transform.localPosition = new Vector3(0f, 0f, 0.002f);
-        bg.transform.localScale = new Vector3(0.32f, 0.13f, 1f);
+        bg.transform.localScale = new Vector3(0.34f, 0.16f, 1f);
         var bgMat = new Material(Shader.Find("Unlit/Color"));
         bgMat.color = new Color(0.08f, 0.09f, 0.12f);
         bg.GetComponent<Renderer>().material = bgMat;
@@ -301,7 +463,7 @@ public class CargoItem : MonoBehaviour
         tooltipText = textGo.AddComponent<TextMeshPro>();
         tooltipText.fontSize = 0.24f;
         tooltipText.alignment = TextAlignmentOptions.Center;
-        tooltipText.rectTransform.sizeDelta = new Vector2(0.30f, 0.12f);
+        tooltipText.rectTransform.sizeDelta = new Vector2(0.32f, 0.15f);
         tooltipText.color = Color.white;
 
         go.SetActive(false);
@@ -345,30 +507,47 @@ public class CargoItem : MonoBehaviour
         string statusLine;
 
         if (isHeld)
-            statusLine = "<color=#E879F9>Moving Cargo...</color>";
+            statusLine = previewProblem != null && SessionState.ShowHints
+                ? $"<color=#FB923C>Stacking: {previewProblem}</color>"
+                : "<color=#E879F9>Moving Cargo...</color>";
         else if (onSupply)
             statusLine = "<color=#94A3B8>Ready on Supply Table</color>";
+        else if (!SessionState.ShowHints)
+            statusLine = strapCount > 0 && isHovered
+                ? "<color=#94A3B8>Strapped: remove strap to move</color>"
+                : "<color=#94A3B8>Test mode: check with the manifest board</color>";
         else if (!onBed)
             statusLine = "<color=#F87171>Off Truck Bed</color>";
         else
         {
             List<string> tags = new List<string>();
-            if (formFitFront) tags.Add("<color=#4ADE80>Form-Fit ✓</color>");
+            if (formFitFront) tags.Add("<color=#4ADE80>Form-Fit OK</color>");
             if (strapCount > 0)
             {
                 string col = totalDaN >= 200f ? "#4ADE80" : "#FACC15";
                 tags.Add($"<color={col}>{strapCount} Strap ({totalDaN:0} daN)</color>");
             }
             if (stackedOn != null) tags.Add($"<color=#38BDF8>On: {stackedOn.name}</color>");
+            if (StackViolation != null) tags.Insert(0, "<color=#FB923C>Stacking rule broken</color>");
+            bool secured = tags.Count > 0;
+            if (onMat) tags.Add($"<color=#60A5FA>Anti-Slip {matCoverage * 100f:0}%</color>");
+            if (strapCount > 0 && isHovered) tags.Add("<color=#94A3B8>remove strap to move</color>");
+            if (!secured) tags.Insert(0, "<color=#FB923C>Unsecured on Bed</color>");
 
-            statusLine = tags.Count > 0
-                ? string.Join(" | ", tags)
-                : "<color=#FB923C>Unsecured on Bed</color>";
+            statusLine = string.Join(" | ", tags);
         }
 
         tooltipText.text = $"<b>{gameObject.name}</b>\n"
                          + $"<color=#CBD5E1>{massKg:0} kg  •  {realSizeM.x:0.0}×{realSizeM.y:0.0}×{realSizeM.z:0.0} m</color>\n"
+                         + $"<color=#FDE68A><size=80%>{CargoHandling.Summary(Handling)}</size></color>\n"
                          + statusLine;
+    }
+
+    public bool IsStrapped()
+    {
+        foreach (var s in MiniStrapRoll.allStraps)
+            if (s != null && s.isPlacedOnBed && s.securedCargo.Contains(this)) return true;
+        return false;
     }
 
     public void GetStrapSummary(out int strapCount, out float totalDaN)
@@ -496,7 +675,8 @@ public class CargoItem : MonoBehaviour
             });
         }
 
-        float baseY = 0f;
+        float floorY = BedFrame.Mini.FloorTopY;
+        float baseY = floorY;
         float minX = -bedMaxX, maxX = bedMaxX, minZ = -bedMaxZ, maxZ = bedMaxZ;
         int bi = -1;
         float bestTop = float.MinValue;
@@ -574,6 +754,10 @@ public class CargoItem : MonoBehaviour
             cz = Mathf.Clamp(cz, minZ, maxZ);
         }
 
+        // Standing on the floor: rest on top of an anti-slip mat if one is underneath
+        if (support == null && AntiSlipMat.AnyUnder(bed, cx, cz, extX, extZ))
+            baseY = floorY + AntiSlipMat.MiniSize.y;
+
         pos = bed.TransformPoint(new Vector3(cx, baseY + half.y, cz));
         return true;
     }
@@ -582,6 +766,7 @@ public class CargoItem : MonoBehaviour
 
     public void Evaluate()
     {
+        lastEvalLayout = LayoutVersion;
         Vector3 h = transform.lossyScale * 0.5f;
         float bottom = box.bounds.min.y;
         int bedSamples = 0, matSamples = 0, supplySamples = 0;
@@ -595,8 +780,10 @@ public class CargoItem : MonoBehaviour
             p.y = bottom + 0.02f;
 
             bool bed = false, mat = false, supply = false;
-            foreach (var hit in Physics.RaycastAll(p, Vector3.down, 0.06f, ~0, QueryTriggerInteraction.Collide))
+            int hitCount = Physics.RaycastNonAlloc(p, Vector3.down, evalHits, 0.06f, ~0, QueryTriggerInteraction.Collide);
+            for (int k = 0; k < hitCount; k++)
             {
+                var hit = evalHits[k];
                 if (hit.collider.transform.IsChildOf(transform)) continue;
                 if (hit.collider.CompareTag("TruckBed")) bed = true;
                 if (hit.collider.CompareTag("AntiSlipMat")) mat = true;
@@ -615,7 +802,9 @@ public class CargoItem : MonoBehaviour
         placedOnBed = onBed;
         matCoverage = matSamples / 9f;
         onMat = onBed && matCoverage >= matCoverageNeeded;
-        formFitFront = onBed && CheckFormFitFront(new HashSet<CargoItem>());
+        formFitVisited.Clear();
+        formFitFront = onBed && CheckFormFitFront(formFitVisited);
+        StackViolation = onBed && stackedOn != null ? CargoHandling.StackProblem(this, stackedOn) : null;
         UpdateColor();
     }
 
@@ -629,30 +818,39 @@ public class CargoItem : MonoBehaviour
                   + Mathf.Abs(Vector3.Dot(f, transform.forward)) * h.z;
         float dist = ext + formFitGapM * miniScale;
 
-        var hits = Physics.RaycastAll(transform.position, f, dist, placeMask, QueryTriggerInteraction.Collide);
-        System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-
-        foreach (var hit in hits)
+        // Only the nearest hit that isn't this box matters
+        int n = Physics.RaycastNonAlloc(transform.position, f, evalHits, dist, placeMask, QueryTriggerInteraction.Collide);
+        Collider nearest = null;
+        float best = float.MaxValue;
+        for (int i = 0; i < n; i++)
         {
+            var hit = evalHits[i];
             if (hit.collider.transform.IsChildOf(transform)) continue;
-            if (hit.collider.CompareTag("FrontWall")) return true;
-            var other = hit.collider.GetComponentInParent<CargoItem>();
-            if (other != null) return other.CheckFormFitFront(visited);
-            return false;
+            if (hit.distance < best) { best = hit.distance; nearest = hit.collider; }
         }
-        return false;
+        if (nearest == null) return false;
+        if (nearest.CompareTag("FrontWall")) return true;
+        var other = nearest.GetComponentInParent<CargoItem>();
+        return other != null && other.CheckFormFitFront(visited);
     }
 
     void UpdateColor()
     {
-        if (rend == null) return;
         Color c = isHeld ? new Color(0.9f, 0.2f, 0.9f)
                 : isHovered ? new Color(1f, 0.9f, 0.2f)
                 : onSupply ? new Color(0.7f, 0.7f, 0.75f)
+                : !SessionState.ShowHints ? new Color(0.85f, 0.7f, 0.5f)   // Test mode: no status colours
                 : !onBed ? new Color(0.85f, 0.25f, 0.25f)
                 : formFitFront ? new Color(0.3f, 0.75f, 0.35f)
                 : onMat ? new Color(0.3f, 0.5f, 0.9f)
                 : new Color(0.85f, 0.7f, 0.5f);
-        rend.material.color = c;
+        StateColor = c;
+        if (rend != null) rend.material.color = c;
+
+        // On the textured model: tint partially, and leave it untinted while it waits on the table
+        // (and, in Test mode, whenever it isn't held or hovered)
+        bool neutral = !isHeld && !isHovered && (onSupply || !SessionState.ShowHints);
+        CurrentTintStrength = neutral ? 0f : stateTint;
+        if (HasVisual) ApplyTint(visualRends, visualBaseColors, tintBlock, c, CurrentTintStrength);
     }
 }

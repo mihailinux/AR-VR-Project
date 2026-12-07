@@ -290,13 +290,20 @@ MonoBehaviour:
   strapMaterial: {fileID: 2100000, guid: 294c29c5781eb974b90adde6f3ed655e, type: 2}
   previewMaterial: {fileID: 2100000, guid: 97d3001b879e0cc4ba5a4e9d326201a5, type: 2}
   miniBeltWidth: 0.02
+  beltThickness: 0.0015
   hoverOffset: 0.004
-  sideClearance: 0.012
+  sideClearance: 0.004
   raySamples: 32
   wristRollThreshold: 35
+  wristRollRelease: 18
   maxPretensionN: 5000
   forcePerStrokeN: 1000
   currentPretensionN: 0
+  removeHoldSeconds: 0.8
+  droppedDespawnSeconds: 2.5
+  edgeAngleThreshold: 15
   isPlacedOnBed: 0
   isDiagonalMode: 0
+  leftLashIndex: -1
+  rightLashIndex: -1
   securedCargo: []

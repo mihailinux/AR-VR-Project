@@ -1,7 +1,11 @@
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using TMPro;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 public class CargoManifestBoard : MonoBehaviour
 {
@@ -12,9 +16,32 @@ public class CargoManifestBoard : MonoBehaviour
 
     private TextMeshPro boardText;
     private float nextRefresh;
+    private readonly HashSet<string> reportedStack = new HashSet<string>();
 
-    // Automatically spawns the board on scene load—no Unity Editor setup required!
+    // Test mode: results stay hidden until the trainee presses "Check my load"
+    public bool ResultsRevealed { get; private set; }
+    private Renderer checkButtonRend;
+    private TextMeshPro checkButtonText;
+
+    // Fixed spot on a post to the right of the player (standing at the dock, facing the trucks),
+    // turned toward the work area in front of the mini trailer. It does not follow the player.
+    public static Vector3 DefaultPosition = new Vector3(1.3f, 1.35f, -3.2f);
+    public static Vector3 DefaultFacing = new Vector3(0f, 0f, -3.5f);
+    const float FloorY = 0.10f;   // top of the dock
+
+    // Automatically spawns the board in every scene with a mini bed, no Editor setup needed.
+    // (AfterSceneLoad only fires for the FIRST scene, which is the main menu in a build,
+    // so we also listen for later scene loads.)
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void HookSceneLoads()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        AutoCreateBoard();
+    }
+
+    static void OnSceneLoaded(Scene s, LoadSceneMode m) => AutoCreateBoard();
+
     private static void AutoCreateBoard()
     {
         if (Instance != null || BedFrame.Mini == null) return;
@@ -36,12 +63,23 @@ public class CargoManifestBoard : MonoBehaviour
 
     private void BuildBoardGeometry()
     {
-        Transform bed = BedFrame.Mini.transform;
+        // The readable side is the board's -Z side, so +Z points away from the player.
+        Vector3 away = DefaultPosition - DefaultFacing;
+        away.y = 0f;
+        transform.position = DefaultPosition;
+        transform.rotation = Quaternion.LookRotation(away.normalized, Vector3.up) * Quaternion.Euler(10f, 0f, 0f);   // tilted back a little, like a lectern
 
-        // Place at the cab/front edge of MiniBed, facing back toward the cargo bed & player
-        transform.SetParent(bed, false);
-        transform.localPosition = new Vector3(0f, 0.26f, BedFrame.Mini.HalfLength + 0.06f);
-        transform.localRotation = Quaternion.Euler(15f, 180f, 0f); // Angled upward like a lectern
+        // Post from the dock floor up to the bottom of the board
+        float postTop = DefaultPosition.y - 0.2f;
+        var post = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        post.name = "BoardPost";
+        Destroy(post.GetComponent<Collider>());
+        post.transform.SetParent(transform, false);
+        post.transform.rotation = Quaternion.identity;
+        post.transform.position = new Vector3(DefaultPosition.x, (FloorY + postTop) * 0.5f, DefaultPosition.z) + transform.forward * 0.03f;
+        post.transform.localScale = new Vector3(0.05f, (postTop - FloorY) * 0.5f, 0.05f);
+        var postMat = new Material(Shader.Find("Unlit/Color")) { color = new Color(0.25f, 0.27f, 0.3f) };
+        post.GetComponent<Renderer>().material = postMat;
 
         // Outer metallic border frame
         var frame = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -74,6 +112,56 @@ public class CargoManifestBoard : MonoBehaviour
         boardText.alignment = TextAlignmentOptions.TopLeft;
         boardText.rectTransform.sizeDelta = new Vector2(0.60f, 0.36f);
         boardText.color = Color.white;
+
+        if (!SessionState.ShowHints) BuildCheckButton();
+    }
+
+    // "Check my load" button beside the board (Test mode only)
+    private void BuildCheckButton()
+    {
+        var btn = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        btn.name = "CheckLoadButton";
+        btn.transform.SetParent(transform, false);
+        btn.transform.localPosition = new Vector3(0.43f, -0.12f, -0.01f);
+        btn.transform.localScale = new Vector3(0.16f, 0.08f, 0.03f);
+        checkButtonRend = btn.GetComponent<Renderer>();
+        checkButtonRend.material = new Material(Shader.Find("Unlit/Color"));
+
+        var textGo = new GameObject("Label");
+        textGo.transform.SetParent(btn.transform, false);
+        textGo.transform.localPosition = new Vector3(0f, 0f, -0.6f);
+        textGo.transform.localScale = new Vector3(1f / 0.16f, 1f / 0.08f, 1f / 0.03f);   // undo the cube's scale
+        checkButtonText = textGo.AddComponent<TextMeshPro>();
+        checkButtonText.fontSize = 0.17f;
+        checkButtonText.alignment = TextAlignmentOptions.Center;
+        checkButtonText.rectTransform.sizeDelta = new Vector2(0.15f, 0.07f);
+        checkButtonText.color = Color.white;
+
+        var inter = btn.AddComponent<XRSimpleInteractable>();
+        inter.selectEntered.AddListener(args =>
+        {
+            ResultsRevealed = !ResultsRevealed;
+            UpdateCheckButton();
+            RefreshManifest();
+            Sfx.Play(Sfx.Kind.UiTick, btn.transform.position, 0.7f);
+            if (args.interactorObject is XRBaseInputInteractor input) input.SendHapticImpulse(0.25f, 0.03f);
+        });
+        UpdateCheckButton();
+    }
+
+    private void UpdateCheckButton()
+    {
+        if (checkButtonRend == null) return;
+        checkButtonRend.material.color = ResultsRevealed ? new Color(0.35f, 0.37f, 0.42f) : new Color(0.1f, 0.55f, 0.3f);
+        checkButtonText.text = ResultsRevealed ? "<b>Hide results</b>" : "<b>Check my load</b>";
+    }
+
+    /// <summary>Hides the Test-mode results again (called on reset).</summary>
+    public void HideResults()
+    {
+        ResultsRevealed = false;
+        UpdateCheckButton();
+        if (boardText != null) RefreshManifest();
     }
 
     void Update()
@@ -92,12 +180,14 @@ public class CargoManifestBoard : MonoBehaviour
 
         int activeStraps = 0;
         int uncrankedStraps = 0;
+        int unprotectedEdges = 0;
         foreach (var s in MiniStrapRoll.allStraps)
         {
             if (s != null && s.isPlacedOnBed)
             {
                 activeStraps++;
                 if (s.currentPretensionN < 500f) uncrankedStraps++;
+                unprotectedEdges += s.UnprotectedEdgeCount;
             }
         }
 
@@ -110,12 +200,32 @@ public class CargoManifestBoard : MonoBehaviour
             }
         }
 
+        bool hidden = !SessionState.ShowHints && !ResultsRevealed;
+        string mode = SessionState.Phase == Phase.Test ? "TEST" : SessionState.Phase == Phase.Practice ? "PRACTICE" : "SHOW";
+
         StringBuilder sb = new StringBuilder();
-        sb.AppendLine($"<b><color=#38BDF8>CARGO MANIFEST & LOAD STATUS</color></b>");
+        sb.AppendLine($"<b><color=#38BDF8>CARGO MANIFEST & LOAD STATUS</color></b>   <color=#64748B>[{mode} MODE]</color>");
         sb.AppendLine($"<color=#94A3B8>Loaded: {loadedBoxes}/{totalBoxes} Boxes ({totalLoadedKg:0} kg)   |   Straps: {activeStraps}</color>");
         sb.AppendLine("<color=#334155>------------------------------------------------------------</color>");
 
+        if (hidden)
+        {
+            foreach (var item in items)
+            {
+                if (item == null) continue;
+                string st = item.isHeld ? "<color=#E879F9>[In Hand]</color>"
+                          : item.onBed ? "<color=#CBD5E1>Loaded</color>"
+                          : "<color=#94A3B8>Not loaded</color>";
+                sb.AppendLine($"<b>{item.name}</b>  <color=#CBD5E1>{item.massKg:0}kg</color>  →  {st}");
+            }
+            sb.AppendLine();
+            sb.AppendLine("<color=#FDE047>Load and secure the cargo, then press <b>Check my load</b>.</color>");
+            SetText(sb);
+            return;
+        }
+
         List<string> warnings = new List<string>();
+        reportedStack.Clear();
 
         foreach (var item in items)
         {
@@ -140,21 +250,25 @@ public class CargoManifestBoard : MonoBehaviour
             else
             {
                 List<string> badges = new List<string>();
-                if (item.formFitFront) badges.Add("<color=#4ADE80>Form-Fit ✓</color>");
+                if (item.formFitFront) badges.Add("<color=#4ADE80>Form-Fit OK</color>");
                 if (strapCount > 0)
                 {
                     string c = totalDaN >= 200f ? "#4ADE80" : "#FACC15";
                     badges.Add($"<color={c}>Strap {totalDaN:0}daN</color>");
                 }
                 if (item.stackedOn != null) badges.Add("<color=#38BDF8>Stacked</color>");
+                string matBadge = item.onMat ? "<color=#60A5FA>Anti-Slip OK</color>" : null;
 
                 if (badges.Count == 0)
                 {
-                    status = "<color=#FB923C>UNSECURED</color>";
-                    warnings.Add($"• <b>{item.name}</b> is loose on bed (needs Form-Fit or Strap)");
+                    status = "<color=#FB923C>UNSECURED</color>" + (matBadge != null ? " + " + matBadge : "");
+                    warnings.Add(item.onMat
+                        ? $"• <b>{item.name}</b> is on an anti-slip mat but still needs Form-Fit or Strap"
+                        : $"• <b>{item.name}</b> is loose on bed (needs Form-Fit or Strap)");
                 }
                 else
                 {
+                    if (matBadge != null) badges.Add(matBadge);
                     status = string.Join(" + ", badges);
                 }
 
@@ -162,30 +276,50 @@ public class CargoManifestBoard : MonoBehaviour
                 if (item.realSizeM.y > item.realSizeM.x * 2.0f && strapCount == 0)
                     warnings.Add($"• <b>{item.name}</b> is tall ({item.realSizeM.y:0.0}m) — high tipping risk without strap");
 
-                if (item.stackedOn != null && item.massKg > item.stackedOn.massKg * 1.5f)
-                    warnings.Add($"• <b>{item.name}</b> ({item.massKg:0}kg) is heavier than <b>{item.stackedOn.name}</b> below it");
+                // Handling marks / stacking rules (one alert per broken rule)
+                if (item.StackViolation != null && reportedStack.Add(item.StackViolation))
+                    warnings.Add($"• <b>Stacking:</b> {item.StackViolation} — move <b>{item.name}</b>");
             }
 
             sb.AppendLine($"<b>{item.name}</b>  <color=#CBD5E1>{specs}</color>  →  {status}");
         }
 
+        if (unprotectedEdges > 0)
+            warnings.Insert(0, $"• <b>{unprotectedEdges} cargo edge(s)</b> under straps without edge protector — grab protectors from the supply table");
+
         if (uncrankedStraps > 0)
-            warnings.Insert(0, $"• <b>{uncrankedStraps} strap(s)</b> at 0 daN — pump ratchet crank on right rail");
+            warnings.Insert(0, $"• <b>{uncrankedStraps} strap(s)</b> under 50 daN — pump the ratchet handle on the right rail");
+
+        bool testResult = !SessionState.ShowHints;   // revealed Test-mode results
+        if (testResult && loadedBoxes < totalBoxes)
+            warnings.Insert(0, $"• <b>{totalBoxes - loadedBoxes} box(es)</b> not loaded on the truck");
 
         if (warnings.Count > 0)
         {
             sb.AppendLine();
-            sb.AppendLine("<color=#FACC15><b>LOAD CHECKLIST ALERTS:</b></color>");
+            sb.AppendLine(testResult
+                ? $"<color=#F87171><b>NOT READY: {warnings.Count} issue(s) found</b></color>"
+                : "<color=#FACC15><b>LOAD CHECKLIST ALERTS:</b></color>");
             int maxAlerts = Mathf.Min(warnings.Count, 3);
             for (int i = 0; i < maxAlerts; i++)
                 sb.AppendLine($"<color=#FDE047>{warnings[i]}</color>");
+            if (warnings.Count > maxAlerts)
+                sb.AppendLine($"<color=#94A3B8>+ {warnings.Count - maxAlerts} more</color>");
         }
         else if (loadedBoxes > 0)
         {
             sb.AppendLine();
-            sb.AppendLine("<color=#4ADE80><b>✓ All loaded cargo secured — ready for FAHRTEST!</b></color>");
+            sb.AppendLine(testResult
+                ? "<color=#4ADE80><b>PASSED: all cargo loaded and secured!</b></color>"
+                : "<color=#4ADE80><b>All loaded cargo secured — ready for FAHRTEST!</b></color>");
         }
 
-        boardText.text = sb.ToString();
+        SetText(sb);
+    }
+
+    private void SetText(StringBuilder sb)
+    {
+        string text = sb.ToString();
+        if (text != boardText.text) boardText.text = text;   // skip TMP mesh rebuilds when unchanged
     }
 }

@@ -9,6 +9,10 @@ public class CargoTwin : MonoBehaviour
     CargoItem item;
     Transform twin;
     Renderer twinRend, miniRend;
+    Renderer[] twinVisual;
+    Color[] twinVisualBase;
+    MaterialPropertyBlock tintBlock;
+    Color lastTint = new Color(-1f, 0f, 0f);
     bool following;
     bool wasHeld;
 
@@ -34,6 +38,19 @@ public class CargoTwin : MonoBehaviour
         miniRend = item.rend;
         if (miniRend != null) twinRend.material = new Material(miniRend.sharedMaterial);
 
+        // Same model as the mini box, if it has one
+        if (item.visualPrefab != null)
+        {
+            twinVisual = CargoItem.AttachVisual(twin, item.visualPrefab, item.realSizeM);
+            if (twinVisual.Length > 0)
+            {
+                twinVisualBase = CargoItem.BaseColors(twinVisual);
+                tintBlock = new MaterialPropertyBlock();
+                twinRend.enabled = false;
+            }
+            else twinVisual = null;
+        }
+
         item.Settled += OnSettled;
     }
 
@@ -53,7 +70,16 @@ public class CargoTwin : MonoBehaviour
         bool show = item.placedOnBed && !(hideWhileHeld && item.isHeld);
         if (twin.gameObject.activeSelf != show) twin.gameObject.SetActive(show);
 
-        if (miniRend != null && twinRend.material.color != miniRend.material.color)
+        if (twinVisual != null)
+        {
+            Color c = item.StateColor * new Color(1f, 1f, 1f, item.CurrentTintStrength);
+            if (c != lastTint)
+            {
+                lastTint = c;
+                CargoItem.ApplyTint(twinVisual, twinVisualBase, tintBlock, item.StateColor, item.CurrentTintStrength);
+            }
+        }
+        else if (miniRend != null && twinRend.material.color != miniRend.material.color)
             twinRend.material.color = miniRend.material.color;
     }
 

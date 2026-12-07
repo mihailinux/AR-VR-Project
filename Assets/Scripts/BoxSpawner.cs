@@ -9,6 +9,7 @@ public class BoxSpawner : MonoBehaviour
         public string label;
         public Vector3 realSizeM;   // X width, Y height, Z length (meters)
         public float massKg;
+        public GameObject visualPrefab;   // optional model (e.g. from Free Stylized Cargo Props Pack)
         public BoxType(string l, Vector3 s, float m) { label = l; realSizeM = s; massKg = m; }
     }
 
@@ -33,7 +34,9 @@ public class BoxSpawner : MonoBehaviour
 
     public void SpawnAll()
     {
-        foreach (var g in spawned) if (g != null) Destroy(g);
+        // Deactivate first: Destroy is deferred to the end of the frame, and the new boxes
+        // spawn in the same spots, so the old ones would otherwise shove them for one frame.
+        foreach (var g in spawned) if (g != null) { g.SetActive(false); Destroy(g); }
         spawned.Clear();
 
         float miniScale = boxPrefab.GetComponent<CargoItem>().miniScale;
@@ -51,7 +54,7 @@ public class BoxSpawner : MonoBehaviour
             Vector3 pos = new Vector3(top.x + dx, top.y + height * 0.5f + 0.005f, top.z + dz);
             var go = Instantiate(boxPrefab, pos, Quaternion.Euler(0f, yaw, 0f), transform);
             go.name = types[i].label;
-            go.GetComponent<CargoItem>().Configure(types[i].realSizeM, types[i].massKg);
+            go.GetComponent<CargoItem>().Configure(types[i].realSizeM, types[i].massKg, types[i].visualPrefab);
             spawned.Add(go);
         }
     }
