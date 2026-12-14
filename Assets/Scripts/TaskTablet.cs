@@ -21,22 +21,23 @@ public class TaskTablet : MonoBehaviour
     public static TaskTablet Instance { get; private set; }
 
     // Size of the screen in metres (about a small tablet)
-    const float W = 0.20f, H = 0.15f;
+    const float W = 0.28f, H = 0.21f;
 
-    // Stand: foot position on the dock, front-left of the start spot (within arm's reach of it)
-    public static Vector3 StandPosition = new Vector3(-0.55f, 0.10f, -3.85f);
+    // Stand: foot position on the dock, front-right of the start spot (within arm's reach of it;
+    // the supply table is on the left)
+    public static Vector3 StandPosition = new Vector3(0.55f, 0.10f, -3.85f);
     // The spot the resting tablet is turned toward (the player's head at the start)
     public static Vector3 StandFacing = new Vector3(0f, 1.5f, -4.23f);
     const float StandHeight = 1.0f;
+    const float RestLift = H * 0.5f;   // tablet centre above the top of the stand
     const float RestTiltDeg = 35f;     // leaned back so the screen faces up toward the eyes
     const float ReturnSeconds = 0.3f;
 
     // Pose in the hand while held: just above and in front of the controller,
     // tilted so the screen faces the eyes when the hand is held in front of the chest.
-    static readonly Vector3 HandOffset = new Vector3(0f, 0.05f, 0.09f);
+    static readonly Vector3 HandOffset = new Vector3(0f, 0.07f, 0.12f);
     static readonly Vector3 HandEuler = new Vector3(45f, 0f, 0f);
 
-    const float MinStrapDaN = 50f;   // same threshold the manifest uses for "tensioned"
 
     TextMeshPro text;
     float nextRefresh;
@@ -87,7 +88,7 @@ public class TaskTablet : MonoBehaviour
         away.y = 0f;
         Quaternion yaw = Quaternion.LookRotation(away.normalized, Vector3.up);
         restRot = yaw * Quaternion.Euler(RestTiltDeg, 0f, 0f);
-        restPos = StandPosition + Vector3.up * (StandHeight + 0.075f);
+        restPos = StandPosition + Vector3.up * (StandHeight + RestLift);
         transform.SetPositionAndRotation(restPos, restRot);
 
         var mat = new Material(RuntimeMaterials.UnlitColorShader) { color = new Color(0.25f, 0.27f, 0.3f) };
@@ -97,10 +98,10 @@ public class TaskTablet : MonoBehaviour
         StandPart(stand, PrimitiveType.Cube, new Vector3(0f, 0.01f, 0.04f), new Vector3(0.22f, 0.02f, 0.22f), Quaternion.identity, mat);
         // Slanted rest plate behind the tablet and a small lip under its bottom edge
         Quaternion tilt = Quaternion.Euler(RestTiltDeg, 0f, 0f);
-        StandPart(stand, PrimitiveType.Cube, new Vector3(0f, StandHeight + 0.075f, 0f) + tilt * new Vector3(0f, 0f, 0.008f),
-                  new Vector3(0.16f, 0.12f, 0.006f), tilt, mat);
-        StandPart(stand, PrimitiveType.Cube, new Vector3(0f, StandHeight + 0.075f, 0f) + tilt * new Vector3(0f, -(H * 0.5f + 0.012f), -0.004f),
-                  new Vector3(0.18f, 0.006f, 0.022f), tilt, mat);
+        StandPart(stand, PrimitiveType.Cube, new Vector3(0f, StandHeight + RestLift, 0f) + tilt * new Vector3(0f, 0f, 0.008f),
+                  new Vector3(W * 0.8f, H * 0.8f, 0.006f), tilt, mat);
+        StandPart(stand, PrimitiveType.Cube, new Vector3(0f, StandHeight + RestLift, 0f) + tilt * new Vector3(0f, -(H * 0.5f + 0.012f), -0.004f),
+                  new Vector3(W * 0.9f, 0.006f, 0.022f), tilt, mat);
     }
 
     static void StandPart(Transform parent, PrimitiveType type, Vector3 localPos, Vector3 scale, Quaternion localRot, Material mat)
@@ -190,8 +191,8 @@ public class TaskTablet : MonoBehaviour
         text.rectTransform.sizeDelta = new Vector2(W - 0.018f, H - 0.014f);
         text.alignment = TextAlignmentOptions.TopLeft;
         text.enableAutoSizing = true;
-        text.fontSizeMin = 0.05f;
-        text.fontSizeMax = 0.11f;
+        text.fontSizeMin = 0.08f;
+        text.fontSizeMax = 0.19f;
         text.color = new Color(0.9f, 0.92f, 0.95f);
         text.textWrappingMode = TextWrappingModes.Normal;
     }
@@ -284,31 +285,27 @@ public class TaskTablet : MonoBehaviour
             total++;
             bool loaded = item.onBed && !item.isHeld;
             item.GetStrapSummary(out int straps, out float daN);
-            bool secured = loaded && (item.formFitFront || (straps > 0 && daN >= MinStrapDaN));
+            bool secured = loaded && (item.formFitFront || (straps > 0 && daN >= GameConfig.Current.strap.minForceDaN));
             bool complete = hints ? secured : loaded;
             if (complete) done++;
 
-            string name = $"{item.name} <color=#9CA3AF><size=80%>{item.massKg:0} kg</size></color>";
+            string name = $"{item.DisplayName} <color=#9CA3AF><size=80%>{item.massKg:0} kg</size></color>";
             if (complete)
-                lines.AppendLine($"<color=#4ADE80><b>[x]</b></color> <color=#6B7280><s>{item.name}</s></color>");
+                lines.AppendLine($"<color=#4ADE80><b>[x]</b></color> <color=#6B7280><s>{item.DisplayName}</s></color>");
             else if (loaded && hints)
-                lines.AppendLine($"<color=#FBBF24><b>[•]</b></color> {name} <color=#FBBF24><size=80%>secure it</size></color>");
+                lines.AppendLine($"<color=#FBBF24><b>[•]</b></color> {name} <color=#FBBF24><size=80%>{Texts.Get("tablet.secure")}</size></color>");
             else
                 lines.AppendLine($"<color=#6B7280><b>[  ]</b></color> {name}");
         }
 
         var sb = new StringBuilder();
-        sb.AppendLine("<b><color=#60A5FA>LOADING ORDER</color></b>");
-        sb.AppendLine(hints
-            ? "<size=80%>Load every item onto the truck and secure it.</size>"
-            : "<size=80%>Load every item onto the truck.</size>");
-        sb.AppendLine($"<size=80%><color=#9CA3AF>Done: <color=#E5E7EB><b>{done} / {total}</b></color></color></size>");
-        sb.AppendLine();
+        sb.AppendLine($"<b><color=#60A5FA>{Texts.Get("tablet.title")}</color></b>  <color=#E5E7EB><b>{done} / {total}</b></color>");
+        sb.AppendLine("<size=40%> </size>");
         sb.Append(lines);
         if (total > 0 && done == total)
             sb.AppendLine(hints
-                ? "\n<color=#4ADE80><b>All cargo loaded and secured.</b></color>"
-                : "\n<color=#4ADE80><b>All loaded. Press Check my load.</b></color>");
+                ? $"\n<color=#4ADE80><b>{Texts.Get("tablet.done")}</b></color>"
+                : $"\n<color=#4ADE80><b>{Texts.Get("tablet.done.test")}</b></color>");
 
         string s = sb.ToString();
         if (s == lastText) return;

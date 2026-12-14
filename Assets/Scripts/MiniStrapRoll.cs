@@ -22,13 +22,9 @@ public class MiniStrapRoll : MonoBehaviour
     public float sideClearance = 0.004f;    // belt passes this far outside the cargo edge
     public int raySamples = 40;
 
-    [Header("Forearm Z-Spin Settings")]
-    public float wristRollThreshold = 28f;  // spin past this to enter diagonal mode
-    public float wristRollRelease = 18f;    // spin back under this to leave it (hysteresis)
-
+    // Ratchet forces come from config.json (1 daN = 10 N)
+    float maxPretensionN, forcePerStrokeN;
     [Header("Ratchet & Tension Specs")]
-    public float maxPretensionN = 5000f;    // 500 daN
-    public float forcePerStrokeN = 1000f;   // tension gained by one full handle stroke
     public float currentPretensionN = 0f;
 
     [Header("Handling")]
@@ -70,12 +66,17 @@ public class MiniStrapRoll : MonoBehaviour
 
     // ---------- Internals ----------
 
+    const float RatchetDistance = 0.12f;   // ratchet axle this far up the belt from the ring (less on low cargo)
     const float AnchorY = 0.018f;   // on the lashing ring, which sits on top of the trailer's side rail
     const float ClickDegrees = 14f;
     const int ClicksPerStroke = 5;
     const float CrankMaxAngle = 75f;
-    static readonly bool RatchetSounds = false;   // ratchet clicks switched off for now; set true to bring them back
+    static readonly bool RatchetSounds = true;   // set false to silence the ratchet (recordings: Assets/Resources/Sfx)
     const float RemoveButtonOffset = 0.055f;   // distance along the rail from the ratchet
+
+    /// <summary>Belt colour without tension. Above 1 on purpose: keeps the orange bright in the shade.</summary>
+    static readonly Color BeltColor = new Color(1.5f, 0.6f, 0.02f);
+    static readonly Color TightColor = new Color(0.15f, 1.1f, 0.25f);
 
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -90,7 +91,6 @@ public class MiniStrapRoll : MonoBehaviour
     Collider rollCollider;
     bool notifiedSpawner;
     IXRSelectInteractor holdingHand;
-    bool diagLatched;
     Vector3 rollScale;
     MaterialPropertyBlock mpb;
 
@@ -125,14 +125,21 @@ public class MiniStrapRoll : MonoBehaviour
     int contourVersion = -1;
     float builtTension = -1f;
 
-    Transform crankPivot;
+    Transform crankBase;    // ratchet frame, sits on the belt
+    Transform crankPivot;   // its handle
+    Transform spool;        // axle and toothed wheels, turns with each stroke
+    Transform spoolWebbing;
+    Renderer spoolWebbingRenderer, feedRenderer, loopRenderer;
+    Transform nearHook, farHook;
     TextMeshPro tensionText;
+    Transform tensionBacking;
+    XRSimpleInteractable crankGrab, removeGrab;
     IXRSelectInteractor crankHand;
     float prevHandAngle;
     float strokeAccumulator;
     float returnAccumulator;
 
-    IXRSelectInteractor removeHand;
+    IXRHoverInteractor removeHand;   // controller holding its trigger on the red button
     float removeHoldStart;
     Transform removeFill;
 
@@ -145,6 +152,8 @@ public class MiniStrapRoll : MonoBehaviour
 
     void Awake()
     {
+        maxPretensionN = GameConfig.Current.strap.maxForceDaN * 10f;
+        forcePerStrokeN = GameConfig.Current.strap.forcePerStrokeDaN * 10f;
         rb = GetComponent<Rigidbody>();
         grab = GetComponent<XRGrabInteractable>();
         rollRenderer = GetComponent<MeshRenderer>();
@@ -152,6 +161,7 @@ public class MiniStrapRoll : MonoBehaviour
         rollScale = transform.localScale;
         mpb = new MaterialPropertyBlock();
         DressRoll();
+        ItemTooltip.Add(gameObject, TooltipVisible, TooltipAnchor, TooltipText);
         if (cargoMask == -1) cargoMask = LayerMask.GetMask("Cargo");
     }
 
@@ -160,6 +170,7 @@ public class MiniStrapRoll : MonoBehaviour
         allStraps.Add(this);
         grab.selectEntered.AddListener(OnRollGrabbed);
         grab.selectExited.AddListener(OnRollReleased);
+        grab.activated.AddListener(OnTrigger);
     }
 
     void OnDisable()
@@ -167,6 +178,7 @@ public class MiniStrapRoll : MonoBehaviour
         allStraps.Remove(this);
         grab.selectEntered.RemoveListener(OnRollGrabbed);
         grab.selectExited.RemoveListener(OnRollReleased);
+        grab.activated.RemoveListener(OnTrigger);
     }
 
     void OnDestroy()
@@ -206,7 +218,7 @@ public class MiniStrapRoll : MonoBehaviour
     void OnRollGrabbed(SelectEnterEventArgs args)
     {
         holdingHand = args.interactorObject;
-        diagLatched = false;
+        Unhook();
         StopAllCoroutines();               // cancel a pending "dropped" despawn
         transform.localScale = rollScale;  // undo a half-finished despawn shrink
 
@@ -220,25 +232,39 @@ public class MiniStrapRoll : MonoBehaviour
     void OnRollReleased(SelectExitEventArgs args)
     {
         HideGhost();
-
-        bool ok = EvaluatePlacement(out Placement p)
-               && ComputeContour(BedFrame.Mini.transform, p.lStart, p.lEnd, ghostPts, ghostCargo);
         holdingHand = null;
+        Unhook();
+        if (!gameObject.activeInHierarchy) return;   // removed while held (reset button)
+        if (isPlacedOnBed) return;   // the trigger just attached it, which also takes it out of the hand
 
-        if (ok)
+        // Let go without attaching: the roll falls like a real object, then gets tidied away.
+        // (A fresh roll is already waiting on the supply table.)
+        rb.isKinematic = false;
+        rb.useGravity = true;
+        StartCoroutine(DespawnWhenIdle());
+    }
+
+    // Trigger while holding the roll: attach to the lit-up ring, first on the near rail, then on the far one.
+    void OnTrigger(ActivateEventArgs args)
+    {
+        // Not held: the trigger was pressed while only pointing at the roll
+        if (!grab.isSelected || isPlacedOnBed || BedFrame.Mini == null) return;
+        var input = args.interactorObject as XRBaseInputInteractor;
+
+        if (hookIndex < 0)
         {
-            if (args.interactorObject is XRBaseInputInteractor input)
-                input.SendHapticImpulse(0.45f, 0.06f);
+            UpdateHook();
+            if (aimIndex >= 0) HookTo(aimIndex, input);
+            return;
+        }
+
+        if (EvaluatePlacement(out Placement p)
+            && ComputeContour(BedFrame.Mini.transform, p.lStart, p.lEnd, ghostPts, ghostCargo))
+        {
+            if (input != null) input.SendHapticImpulse(0.45f, 0.06f);
             PlaceStrapAt(p);
         }
-        else
-        {
-            // Not a valid spot: let the roll fall like a real object, then tidy it away.
-            // (A fresh roll is already waiting on the supply table.)
-            rb.isKinematic = false;
-            rb.useGravity = true;
-            StartCoroutine(DespawnWhenIdle());
-        }
+        else if (input != null) input.SendHapticImpulse(0.8f, 0.15f);   // refused: no cargo under the belt
     }
 
     IEnumerator DespawnWhenIdle()
@@ -263,36 +289,33 @@ public class MiniStrapRoll : MonoBehaviour
         Destroy(gameObject);
     }
 
-    // Forearm pronation/supination around the controller's forward axis.
-    // Returns -1 / 0 / +1, with hysteresis so it doesn't flicker at the threshold.
-    int GetWristRollSign()
-    {
-        Transform wrist = holdingHand != null ? holdingHand.transform : transform;
-        Vector3 fwd = wrist.forward.normalized;
-
-        Vector3 refUp = Vector3.ProjectOnPlane(Vector3.up, fwd);
-        if (refUp.sqrMagnitude < 0.01f)
-            refUp = Vector3.ProjectOnPlane(Vector3.forward, fwd);
-        refUp.Normalize();
-
-        float rollDeg = Vector3.SignedAngle(refUp, wrist.up, fwd);
-        float limit = diagLatched ? wristRollRelease : wristRollThreshold;
-        diagLatched = Mathf.Abs(rollDeg) >= limit;
-
-        if (!diagLatched) return 0;
-        return rollDeg > 0f ? 1 : -1;
-    }
-
     // ======================================================================
     // 3. PLACEMENT + LASHING POINTS
     // ======================================================================
+    //
+    // Two steps, all from the near side of the bed (nobody has to reach behind it):
+    //   1. Hold the roll near a ring on the near rail: it lights up. Trigger = hook on (buzz + pop).
+    //   2. The outline appears. Move the hand along the bed to choose the ring on the far rail,
+    //      then press the trigger again. Opposite ring = straight, any other ring = diagonal.
+    // Nothing attaches without the trigger. Pulling the roll away from the bed unhooks it again;
+    // letting go drops it.
+
+    const int FarRail = 0, NearRail = 1;      // bed -X / +X; the near rail is the player's side
+    const float AimRange = 0.25f;             // the nearest ring lights up from this close
+    const float UnhookPull = 0.30f;           // pulled this far off the bed: unhooked
+    const float StraightMagnet = 0.8f;        // in ring spacings: hand this close to opposite = straight
+    const float KeepTarget = 0.65f;           // in ring spacings: keep the chosen ring until the hand is this far off
+
+    int hookIndex = -1;      // ring on the near rail this roll is hooked to while carried
+    int aimIndex = -1;       // ring that would be hooked next (highlighted)
+    int farIndex = -1;       // ring chosen on the far rail
 
     public static bool IsLashingPointUsed(int side, int index, MiniStrapRoll except)
     {
         foreach (var s in allStraps)
         {
             if (s == null || s == except || !s.isPlacedOnBed) continue;
-            if ((side == 0 ? s.leftLashIndex : s.rightLashIndex) == index) return true;
+            if ((side == FarRail ? s.leftLashIndex : s.rightLashIndex) == index) return true;
         }
         return false;
     }
@@ -311,95 +334,80 @@ public class MiniStrapRoll : MonoBehaviour
         return best;
     }
 
-    int NearestFreeLashingPair(float localZ)
+    void Unhook()
+    {
+        hookIndex = aimIndex = farIndex = -1;
+    }
+
+    // Step 1: find the ring on the near rail to light up, or unhook when the roll is pulled away.
+    void UpdateHook()
     {
         var bf = BedFrame.Mini;
-        int best = -1;
-        float bestD = float.MaxValue;
-        for (int i = 0; i < bf.LashingZ.Count; i++)
+        Vector3 local = bf.transform.InverseTransformPoint(transform.position);
+        int last = aimIndex;
+        aimIndex = -1;
+
+        if (hookIndex >= 0)
         {
-            if (IsLashingPointUsed(0, i, this) || IsLashingPointUsed(1, i, this)) continue;
-            float d = Mathf.Abs(bf.LashingZ[i] - localZ);
-            if (d < bestD) { bestD = d; best = i; }
+            bool away = local.x > bf.HalfWidth + UnhookPull || local.x < -bf.HalfWidth - UnhookPull
+                     || Mathf.Abs(local.z) > bf.HalfLength + UnhookPull
+                     || local.y < -UnhookPull || local.y > 1.0f;
+            if (away) Unhook();
+            return;
         }
-        return best;
+
+        // Stay on the lit ring until the hand is clearly at the next one, so a shake can't switch it
+        bool keep = last >= 0 && !IsLashingPointUsed(NearRail, last, this)
+                 && Mathf.Abs(local.z - bf.LashingZ[last]) <= KeepTarget * bf.Spacing;
+        int i = keep ? last : NearestFreeLashing(NearRail, local.z);
+        if (i < 0) return;
+        Vector3 ring = new Vector3(bf.RailX(NearRail), AnchorY, bf.LashingZ[i]);
+        if (Vector3.Distance(local, ring) > AimRange) return;
+        aimIndex = i;
+        // A light tick each time another ring lights up
+        if (i != last && holdingHand is XRBaseInputInteractor input) input.SendHapticImpulse(0.2f, 0.02f);
     }
 
-    // Box in the hand's Z-row across the width of the mini bed
-    CargoItem FindTargetBox(Vector3 bedLocalPos)
+    void HookTo(int ring, XRBaseInputInteractor input)
     {
-        Transform bed = BedFrame.Mini.transform;
-        CargoItem bestBox = null;
-        float bestScore = float.MaxValue;
-
-        foreach (var item in CargoItem.all)
-        {
-            if (item == null || !item.placedOnBed || item.isHeld) continue;
-
-            Vector3 ol = bed.InverseTransformPoint(item.transform.position);
-            float extZ = BedExtentZ(item, bed);
-
-            if (Mathf.Abs(bedLocalPos.z - ol.z) <= extZ + 0.08f)
-            {
-                float score = Mathf.Abs(bedLocalPos.x - ol.x) + ol.y * 0.5f;
-                if (score < bestScore) { bestScore = score; bestBox = item; }
-            }
-        }
-        return bestBox;
+        var bf = BedFrame.Mini;
+        hookIndex = ring;
+        aimIndex = farIndex = -1;
+        Sfx.Play(Sfx.Kind.Snap, bf.transform.TransformPoint(new Vector3(bf.RailX(NearRail), AnchorY, bf.LashingZ[ring])), 0.8f);
+        if (input != null) input.SendHapticImpulse(0.5f, 0.06f);
     }
 
-    static float BedExtentZ(CargoItem item, Transform bed)
-    {
-        Vector3 oh = item.transform.lossyScale * 0.5f;
-        bool aligned = Mathf.Abs(Vector3.Dot(item.transform.right, bed.right)) > 0.7f;
-        return aligned ? oh.z : oh.x;
-    }
-
-    // Returns true when the roll is over the bed and a free lashing point pair exists.
-    // Whether there is actually cargo under the path is checked by ComputeContour.
+    // Step 2: the far end follows the hand along the bed, from ring to ring.
+    // Returns true when both ends have a ring. Whether there is cargo under the belt is
+    // checked by ComputeContour.
     bool EvaluatePlacement(out Placement p)
     {
         p = default;
         p.left = p.right = -1;
 
         var bf = BedFrame.Mini;
-        if (bf == null || bf.LashingZ.Count == 0) return false;
+        if (bf == null || hookIndex < 0) return false;
 
-        Transform bed = bf.transform;
-        Vector3 local = bed.InverseTransformPoint(transform.position);
-        if (Mathf.Abs(local.x) > bf.HalfWidth + 0.1f || Mathf.Abs(local.z) > bf.HalfLength || local.y <= -0.05f)
-            return false;
+        float handZ = bf.transform.InverseTransformPoint(transform.position).z;
+        float spacing = bf.Spacing;
 
-        int rollSign = GetWristRollSign();
-        CargoItem targetBox = rollSign != 0 ? FindTargetBox(local) : null;
-
-        if (targetBox != null)
+        if (Mathf.Abs(handZ - bf.LashingZ[hookIndex]) < StraightMagnet * spacing
+            && !IsLashingPointUsed(FarRail, hookIndex, this))
         {
-            // Diagonal: from the lashing point nearest one end of the box (left rail)
-            // to the one nearest the other end (right rail).
-            p.diag = true;
-            float boxZ = bed.InverseTransformPoint(targetBox.transform.position).z;
-            float extZ = BedExtentZ(targetBox, bed);
-
-            p.left = NearestFreeLashing(0, boxZ - rollSign * extZ);
-            p.right = NearestFreeLashing(1, boxZ + rollSign * extZ);
-
-            if (p.left >= 0 && p.left == p.right)
-            {
-                int alt = p.right + rollSign;
-                if (alt >= 0 && alt < bf.LashingZ.Count && !IsLashingPointUsed(1, alt, this)) p.right = alt;
-            }
+            farIndex = hookIndex;
         }
-        else
+        else if (farIndex < 0 || farIndex == hookIndex || IsLashingPointUsed(FarRail, farIndex, this)
+                 || Mathf.Abs(handZ - bf.LashingZ[farIndex]) > KeepTarget * spacing)
         {
-            int i = NearestFreeLashingPair(local.z);
-            p.left = p.right = i;
+            farIndex = NearestFreeLashing(FarRail, handZ);
         }
+        if (farIndex < 0) return false;
 
-        if (p.left < 0 || p.right < 0) return false;
-
-        p.lStart = new Vector3(bf.RailX(0), AnchorY, bf.LashingZ[p.left]);
-        p.lEnd = new Vector3(bf.RailX(1), AnchorY, bf.LashingZ[p.right]);
+        p.left = farIndex;
+        p.right = hookIndex;
+        p.diag = p.left != p.right;
+        p.lStart = new Vector3(bf.RailX(FarRail), AnchorY, bf.LashingZ[p.left]);
+        p.lEnd = new Vector3(bf.RailX(NearRail), AnchorY, bf.LashingZ[p.right]);
         p.valid = true;
         return true;
     }
@@ -412,8 +420,15 @@ public class MiniStrapRoll : MonoBehaviour
     {
         if (!grab.isSelected || BedFrame.Mini == null) { HideGhost(); return; }
 
-        bool overBed = EvaluatePlacement(out Placement p);
-        if (!overBed) { HideGhost(); return; }
+        UpdateHook();
+        if (!EvaluatePlacement(out Placement p))
+        {
+            // Not hooked yet: no outline, just light up the ring the roll is heading for
+            if (ghostGo != null && ghostGo.activeSelf) ghostGo.SetActive(false);
+            ghostKeyLeft = ghostKeyRight = -2;
+            HighlightRings(-1, aimIndex);
+            return;
+        }
 
         Transform bed = BedFrame.Mini.transform;
         if (ghostGo == null) CreateGhost(bed);
@@ -421,23 +436,26 @@ public class MiniStrapRoll : MonoBehaviour
 
         if (p.left != ghostKeyLeft || p.right != ghostKeyRight || CargoItem.LayoutVersion != ghostKeyLayout)
         {
+            // A light tick each time the far end jumps to another ring
+            if (ghostKeyLeft >= 0 && p.left != ghostKeyLeft && holdingHand is XRBaseInputInteractor input)
+                input.SendHapticImpulse(0.2f, 0.02f);
             ghostKeyLeft = p.left; ghostKeyRight = p.right; ghostKeyLayout = CargoItem.LayoutVersion;
             ghostHasCargo = ComputeContour(bed, p.lStart, p.lEnd, ghostPts, ghostCargo);
             BuildStrapMesh(ghostMesh, ghostPts, p.lStart, p.lEnd, 0f);
         }
-        bool hasCargo = ghostHasCargo;
 
-        Color c = !hasCargo ? new Color(0.95f, 0.25f, 0.2f, 0.45f)      // nothing to strap here
-                : p.diag ? new Color(0.25f, 0.65f, 1f, 0.55f)            // diagonal mode
+        Color c = !ghostHasCargo ? new Color(0.95f, 0.25f, 0.2f, 0.45f)  // nothing to strap here
+                : p.diag ? new Color(0.25f, 0.65f, 1f, 0.55f)            // diagonal
                 : new Color(0.25f, 0.85f, 0.35f, 0.5f);                  // straight
         SetColor(ghostRenderer, c);
+        HighlightRings(p.left, p.right);
+    }
 
-        int l = hasCargo ? p.left : -1, r = hasCargo ? p.right : -1;
-        if (l != ghostLeft || r != ghostRight)
-        {
-            ghostLeft = l; ghostRight = r;
-            BedFrame.Mini.RefreshMarkers(l, r);
-        }
+    void HighlightRings(int far, int near)
+    {
+        if (far == ghostLeft && near == ghostRight) return;
+        ghostLeft = far; ghostRight = near;
+        BedFrame.Mini.RefreshMarkers(far, near);
     }
 
     void CreateGhost(Transform bed)
@@ -495,7 +513,7 @@ public class MiniStrapRoll : MonoBehaviour
         strapRenderer.sharedMaterial = strapMaterial;
         SurfaceTextures.Apply(strapRenderer, SurfaceTextures.Webbing(), Vector2.one, mpb);   // UVs are in belt widths
 
-        BuildRatchet(bed);
+        BuildRatchet();
         BuildRemoveButton(bed);
 
         if (TruckFrame.Instance != null)
@@ -545,32 +563,94 @@ public class MiniStrapRoll : MonoBehaviour
             builtTension = currentPretensionN;
             float slack = 1f - Mathf.Clamp01(currentPretensionN / maxPretensionN);
             BuildStrapMesh(strapMesh, contourPts, localStartAnchor, localEndAnchor, slack);
+            PlaceRatchetOnBelt();
         }
     }
 
-    void BuildRatchet(Transform bed)
+    // Puts the ratchet and the two end hooks on the belt as it was just built (so they follow the
+    // cargo and the slack). Uses meshPts, the belt's centre line from the far rail to the near rail.
+    void PlaceRatchetOnBelt()
     {
-        var crankBase = new GameObject("RatchetCrank").transform;
-        crankBase.SetParent(placedRoot.transform, false);
-        crankBase.localPosition = localEndAnchor + new Vector3(0.025f, 0.02f, 0f);
-        crankBase.localRotation = Quaternion.Euler(0f, 180f, 0f);
+        int n = meshPts.Count;
+        if (crankBase == null || n < 2) return;
 
-        // Ratchet body (fixed part sitting on the rail)
-        var body = MakeCube("RatchetBody", crankBase, new Vector3(0f, -0.008f, 0f), new Vector3(0.022f, 0.016f, 0.04f));
-        SetColor(body, new Color(0.55f, 0.57f, 0.6f));
+        // The last stretch runs free from the cargo edge down to the near ring
+        float span = Vector3.Distance(contourPts[contourPts.Count - 2], localEndAnchor);
+        float axle = Mathf.Clamp(span - StrapRatchet.FrameAbove - 0.01f, StrapRatchet.FrameBelow + 0.008f, RatchetDistance);
+
+        Vector3 low = PointFromNearEnd(axle - StrapRatchet.FrameBelow);
+        Vector3 high = PointFromNearEnd(Mathf.Min(axle + StrapRatchet.FrameAbove, span - 0.002f));
+        Quaternion rot = BeltRotation(high - low, 1f);
+        Vector3 along = rot * Vector3.up, outward = rot * Vector3.left;
+        crankBase.localPosition = low + along * StrapRatchet.FrameBelow + outward * StrapRatchet.AxleHeight;
+        crankBase.localRotation = rot;
+        // On low cargo the belt reaches the edge sooner
+        feedRenderer.transform.localScale = new Vector3(1f, Mathf.Clamp01((span - axle) / StrapRatchet.FeedLength), 1f);
+        tensionText.transform.localPosition = crankBase.localPosition + outward * 0.03f + Vector3.up * 0.155f;
+
+        // The ring sits partly inside the rail: hooks a little up the belt, so they stay visible
+        const float hookUp = 0.012f;
+        nearHook.localPosition = PointFromNearEnd(hookUp);
+        nearHook.localRotation = BeltRotation(PointFromNearEnd(0.03f) - localEndAnchor, 1f);
+        Vector3 farDir = meshPts[1] - meshPts[0];
+        farHook.localPosition = localStartAnchor + farDir.normalized * hookUp;
+        farHook.localRotation = BeltRotation(farDir, -1f);
+    }
+
+    Vector3 PointFromNearEnd(float distance)
+    {
+        for (int i = meshPts.Count - 1; i > 0; i--)
+        {
+            float d = Vector3.Distance(meshPts[i], meshPts[i - 1]);
+            if (distance <= d || i == 1) return Vector3.LerpUnclamped(meshPts[i], meshPts[i - 1], distance / Mathf.Max(d, 1e-5f));
+            distance -= d;
+        }
+        return meshPts[0];
+    }
+
+    // Rotation of a part lying on the belt: +Y along the belt (away from the rail), -X out of the belt.
+    // side: +1 at the near rail, -1 at the far rail.
+    Quaternion BeltRotation(Vector3 along, float side)
+    {
+        Vector3 flat = localEndAnchor - localStartAnchor; flat.y = 0f;
+        Vector3 outward = Vector3.Cross(along, Vector3.Cross(Vector3.up, flat)).normalized;
+        if (Vector3.Dot(outward, flat.normalized * side + Vector3.up) < 0f) outward = -outward;
+        return Quaternion.LookRotation(Vector3.Cross(-outward, along.normalized), along);
+    }
+
+    void BuildRatchet()
+    {
+        Transform root = placedRoot.transform;
+        crankBase = new GameObject("Ratchet").transform;
+        crankBase.SetParent(root, false);   // position: PlaceRatchetOnBelt
+        float width = miniBeltWidth / StrapRatchet.Belt;
+        crankBase.localScale = new Vector3(1f, 1f, width);
+
+        StrapRatchet.Part("Frame", crankBase, StrapRatchet.Frame, StrapRatchet.Steel);
+        spool = StrapRatchet.Part("Spool", crankBase, StrapRatchet.Spool, StrapRatchet.DarkSteel).transform;
+        spoolWebbingRenderer = StrapRatchet.Part("SpoolWebbing", spool, StrapRatchet.Webbing, strapMaterial);
+        spoolWebbing = spoolWebbingRenderer.transform;
+        feedRenderer = StrapRatchet.Part("Feed", crankBase, StrapRatchet.Feed, strapMaterial);
+        loopRenderer = StrapRatchet.Part("Loop", crankBase, StrapRatchet.Loop, strapMaterial);
+        SurfaceTextures.Apply(loopRenderer, SurfaceTextures.Webbing(), Vector2.one, mpb);
+        SurfaceTextures.Apply(spoolWebbingRenderer, SurfaceTextures.Webbing(), Vector2.one, mpb);
+        SurfaceTextures.Apply(feedRenderer, SurfaceTextures.Webbing(), Vector2.one, mpb);
+
+        nearHook = StrapRatchet.Part("NearHook", root, StrapRatchet.Hook, StrapRatchet.Steel).transform;
+        farHook = StrapRatchet.Part("FarHook", root, StrapRatchet.Hook, StrapRatchet.Steel).transform;
+
+        nearHook.localScale = farHook.localScale = new Vector3(1f, 1f, width);
 
         crankPivot = new GameObject("CrankPivot").transform;
         crankPivot.SetParent(crankBase, false);
-
-        var handle = MakeCube("CrankHandle", crankPivot, new Vector3(0f, 0.045f, 0f), new Vector3(0.015f, 0.09f, 0.015f));
-        handle.GetComponent<BoxCollider>().size = new Vector3(2.0f, 1.3f, 2.0f);
-        SetColor(handle, new Color(0.2f, 0.2f, 0.22f));
-
-        var grip = MakeCube("CrankGrip", crankPivot, new Vector3(0f, 0.088f, 0f), new Vector3(0.02f, 0.018f, 0.03f));
-        Destroy(grip.GetComponent<Collider>());
-        SetColor(grip, new Color(0.9f, 0.2f, 0.15f));
+        var handle = StrapRatchet.Part("CrankHandle", crankPivot, StrapRatchet.Handle, StrapRatchet.Steel);
+        StrapRatchet.Part("CrankGrip", crankPivot, StrapRatchet.Grip, StrapRatchet.Rubber);
+        var grabBox = handle.gameObject.AddComponent<BoxCollider>();
+        grabBox.center = new Vector3(-0.004f, 0.062f, 0f);
+        grabBox.size = new Vector3(0.028f, 0.115f, 0.05f / width);
 
         var simpleInteractable = handle.gameObject.AddComponent<XRSimpleInteractable>();
+        crankGrab = simpleInteractable;
         simpleInteractable.selectEntered.AddListener(args =>
         {
             crankHand = args.interactorObject;
@@ -583,18 +663,18 @@ public class MiniStrapRoll : MonoBehaviour
             crankHand = null;
             // Handle springs back: the pawl rattles over the teeth
             if (RatchetSounds && prevHandAngle > ClickDegrees)
-                Sfx.Play(Sfx.Kind.RatchetClick, crankPivot.position, 0.3f, 0.97f);
+                Sfx.Play(Sfx.Kind.RatchetReturn, crankPivot.position, 0.3f, 0.95f);
             crankPivot.localRotation = Quaternion.identity;
         });
 
         var textGo = new GameObject("TensionReadout");
-        textGo.transform.SetParent(crankBase, false);
-        textGo.transform.localPosition = new Vector3(-0.03f, 0.13f, 0f);
+        textGo.transform.SetParent(root, false);
 
         tensionText = textGo.AddComponent<TextMeshPro>();
         tensionText.fontSize = 0.35f;
         tensionText.alignment = TextAlignmentOptions.Center;
         tensionText.rectTransform.sizeDelta = new Vector2(0.4f, 0.15f);
+        tensionBacking = ItemTooltip.Backing(textGo.transform, Vector2.one);
     }
 
     void BuildRemoveButton(Transform bed)
@@ -619,13 +699,16 @@ public class MiniStrapRoll : MonoBehaviour
         removeFill = fill.transform;
 
         var simple = btn.gameObject.AddComponent<XRSimpleInteractable>();
-        simple.selectEntered.AddListener(args => { removeHand = args.interactorObject; removeHoldStart = Time.time; });
-        simple.selectExited.AddListener(_ => { removeHand = null; SetRemoveFill(0f); });
+        removeGrab = simple;
+        // Trigger, not grip. Needs "Allow Hovered Activate" on the Near-Far Interactors.
+        simple.activated.AddListener(args => { removeHand = args.interactorObject as IXRHoverInteractor; removeHoldStart = Time.time; });
+        simple.deactivated.AddListener(_ => StopRemoving());
     }
 
     void UpdateRemoveHold()
     {
         if (removeHand == null) return;
+        if (!removeGrab.interactorsHovering.Contains(removeHand)) { StopRemoving(); return; }   // pointed away
         float t = (Time.time - removeHoldStart) / Mathf.Max(0.05f, removeHoldSeconds);
         SetRemoveFill(t);
         if (t >= 1f)
@@ -634,6 +717,12 @@ public class MiniStrapRoll : MonoBehaviour
             removeHand = null;
             RemoveStrapFromBed();
         }
+    }
+
+    void StopRemoving()
+    {
+        removeHand = null;
+        SetRemoveFill(0f);
     }
 
     void SetRemoveFill(float t)
@@ -652,12 +741,47 @@ public class MiniStrapRoll : MonoBehaviour
 
     void FaceTextTowardCamera()
     {
-        var cam = Camera.main;
-        if (tensionText == null || cam == null) return;
-        Vector3 toCam = tensionText.transform.position - cam.transform.position;
-        toCam.y = 0f;
-        if (toCam.sqrMagnitude > 0.001f)
-            tensionText.transform.rotation = Quaternion.LookRotation(toCam);
+        if (tensionText != null) ItemTooltip.FaceCamera(tensionText.transform);
+    }
+
+    // ---------- Tooltip ----------
+
+    // A placed strap shows it while its ratchet handle or red button is pointed at (not while pumping)
+    bool TooltipVisible() => !isPlacedOnBed
+        ? grab.isHovered || grab.isSelected
+        : crankHand == null && ((crankGrab != null && crankGrab.isHovered) || (removeGrab != null && removeGrab.isHovered));
+
+    Vector3 TooltipAnchor() => isPlacedOnBed && tensionText != null
+        ? tensionText.transform.position + Vector3.up * 0.13f
+        : transform.position + Vector3.up * 0.13f;
+
+    string TooltipText()
+    {
+        string title = Texts.Get("strap.name");
+        if (!isPlacedOnBed)
+        {
+            string rollFacts = Texts.Get("strap.facts", maxPretensionN * 0.1f);
+            if (!grab.isSelected) return ItemTooltip.Format(title, rollFacts, ItemTooltip.TakeLine("strap.how"));
+
+            string how, color = "#FDE68A";
+            if (hookIndex < 0)
+            {
+                how = aimIndex >= 0 ? "strap.trigger" : "strap.hook";
+                if (aimIndex >= 0) color = "#4ADE80";
+            }
+            else
+            {
+                how = ghostHasCargo ? "strap.choose" : "strap.nocargo";
+                color = ghostHasCargo ? "#4ADE80" : "#F87171";
+            }
+            return ItemTooltip.Format(title, rollFacts, Texts.Get(how), color);
+        }
+
+        string facts = Texts.Get("strap.holds", securedCargo.Count);
+        if (removeGrab.isHovered) return ItemTooltip.Format(title, facts, Texts.Get("strap.remove"), "#F87171");
+        int open = UnprotectedEdgeCount;
+        if (SessionState.ShowHints && open > 0) facts += "\n" + Texts.Get("strap.edges", open);
+        return ItemTooltip.Format(title, facts, Texts.Get(currentPretensionN < maxPretensionN ? "strap.crank" : "strap.full"));
     }
 
     void UpdateCranking()
@@ -668,7 +792,12 @@ public class MiniStrapRoll : MonoBehaviour
         crankPivot.localRotation = Quaternion.Euler(0f, 0f, angle);
 
         float delta = angle - prevHandAngle;
-        if (delta > 0f) { strokeAccumulator += delta; returnAccumulator = 0f; }
+        if (delta > 0f)
+        {
+            strokeAccumulator += delta;
+            returnAccumulator = 0f;
+            if (currentPretensionN < maxPretensionN) spool.Rotate(0f, 0f, delta, Space.Self);
+        }
         else
         {
             // Return stroke: the pawl slides back over the teeth with lighter clicks, no tension gained
@@ -676,7 +805,7 @@ public class MiniStrapRoll : MonoBehaviour
             if (returnAccumulator >= ClickDegrees)
             {
                 returnAccumulator -= ClickDegrees;
-                if (RatchetSounds) Sfx.Play(Sfx.Kind.RatchetClick, crankPivot.position, 0.3f, Random.Range(0.95f, 1.0f));
+                if (RatchetSounds) Sfx.Play(Sfx.Kind.RatchetReturn, crankPivot.position, 0.22f, Random.Range(0.95f, 1.05f));
             }
         }
         prevHandAngle = angle;
@@ -695,8 +824,8 @@ public class MiniStrapRoll : MonoBehaviour
             float ratio = currentPretensionN / maxPretensionN;
             if (RatchetSounds)
             {
-                if (ratio >= 1f) Sfx.Play(Sfx.Kind.RatchetFull, crankPivot.position);
-                else Sfx.Play(Sfx.Kind.RatchetClick, crankPivot.position, 0.8f, Mathf.Lerp(0.88f, 0.98f, ratio) * Random.Range(0.98f, 1.02f));
+                if (ratio >= 1f) Sfx.Play(Sfx.Kind.RatchetFull, crankPivot.position, 0.4f);   // a deep clunk, loud at full volume
+                else Sfx.Play(Sfx.Kind.RatchetClick, crankPivot.position, 0.5f, Mathf.Lerp(0.9f, 1f, ratio) * Random.Range(0.98f, 1.02f));
             }
 
             if (crankHand is XRBaseInputInteractor input)
@@ -721,19 +850,30 @@ public class MiniStrapRoll : MonoBehaviour
     void UpdateTensionVisuals()
     {
         float ratio = Mathf.Clamp01(currentPretensionN / maxPretensionN);
-        Color beltColor = Color.Lerp(new Color(1f, 0.55f, 0.05f), new Color(0.15f, 0.85f, 0.25f), ratio);
+        Color beltColor = Color.Lerp(BeltColor, TightColor, ratio);
 
         SetColor(strapRenderer, beltColor);
         SetColor(twinRenderer, beltColor);
+        SetColor(spoolWebbingRenderer, beltColor);
+        SetColor(feedRenderer, beltColor);
+        SetColor(loopRenderer, beltColor);
+        if (spoolWebbing != null)
+        {
+            // The spool fills up as the belt is wound on
+            float r = Mathf.Lerp(StrapRatchet.SpoolEmpty, StrapRatchet.SpoolFull, ratio);
+            spoolWebbing.localScale = new Vector3(r, r, 1f);
+        }
 
         if (tensionText != null)
         {
             float daN = currentPretensionN * 0.1f;
             float maxDaN = maxPretensionN * 0.1f;
             string line = $"{daN:0} / {maxDaN:0} daN";
-            if (currentPretensionN <= 0f) line += "\n<size=70%>pump the handle</size>";
+            if (currentPretensionN <= 0f) line += $"\n<size=70%>{Texts.Get("strap.pump")}</size>";
             tensionText.text = line;
-            tensionText.color = beltColor;
+            tensionText.color = Color.Lerp(new Color(1f, 0.65f, 0.2f), new Color(0.3f, 0.9f, 0.45f), ratio);
+            Vector2 size = tensionText.GetPreferredValues(line);
+            tensionBacking.localScale = new Vector3(size.x + 0.02f, size.y + 0.012f, 1f);
         }
     }
 
@@ -743,10 +883,27 @@ public class MiniStrapRoll : MonoBehaviour
 
     struct Sample { public bool hit; public float y; public CargoItem cargo; }
 
+    // Highest surface under the belt at t, over its full width: a diagonal belt also rests on a
+    // corner that only its edge crosses. Only cargo under the middle of the belt counts as strapped.
     Sample CastAt(Transform bed, Vector3 lStart, Vector3 lEnd, float t)
     {
+        Vector3 p = Vector3.Lerp(lStart, lEnd, t);
+        Vector3 dir = lEnd - lStart; dir.y = 0f;
+        Vector3 side = Vector3.Cross(Vector3.up, dir.normalized) * (miniBeltWidth * 0.48f);
+
+        Sample s = CastDown(bed, p);
+        for (int k = -1; k <= 1; k += 2)
+        {
+            Sample e = CastDown(bed, p + side * k);
+            if (e.hit && (!s.hit || e.y > s.y)) { s.hit = true; s.y = e.y; }
+        }
+        return s;
+    }
+
+    Sample CastDown(Transform bed, Vector3 localPoint)
+    {
         var s = new Sample();
-        Vector3 basePt = bed.TransformPoint(Vector3.Lerp(lStart, lEnd, t));
+        Vector3 basePt = bed.TransformPoint(localPoint);
         Vector3 rayTop = basePt + bed.up * 1.2f;
 
         int n = Physics.RaycastNonAlloc(rayTop, -bed.up, hitBuffer, 1.25f, cargoMask, QueryTriggerInteraction.Ignore);
@@ -1003,6 +1160,7 @@ public class MiniStrapRoll : MonoBehaviour
             // The cargo top is on the side of the flatter segment
             Vector3 into = Mathf.Abs(dOut.y) < Mathf.Abs(dIn.y) ? flatDir : -flatDir;
             Vector3 corner = b + into * sideClearance - Vector3.up * hoverOffset;
+            into = SquareToBox(corner, into);
 
             edges.Add(new StrapEdge { localPos = corner, localInto = into });
         }
@@ -1022,6 +1180,38 @@ public class MiniStrapRoll : MonoBehaviour
             else o.protector.DetachAndDrop();
         }
         RefreshTwinProtectors();
+    }
+
+    /// <summary>
+    /// Turns the direction "into the cargo top" square to the box face the belt crosses there,
+    /// so a protector under a diagonal belt still sits flat on the box edge.
+    /// </summary>
+    Vector3 SquareToBox(Vector3 corner, Vector3 into)
+    {
+        Transform bed = BedFrame.Mini.transform;
+        float best = 0.02f;
+        Vector3 result = into;
+        foreach (var c in securedCargo)
+        {
+            if (c == null) continue;
+            Vector3 h = c.transform.lossyScale * 0.5f;
+            Vector3 o = bed.InverseTransformPoint(c.transform.position);
+            if (Mathf.Abs(o.y + h.y - corner.y) > 0.01f) continue;
+            float ez = BedExtentZ(c, bed), ex = h.x + h.z - ez;
+            float dx = corner.x - o.x, dz = corner.z - o.z;
+            if (Mathf.Abs(dx) > ex + 0.02f || Mathf.Abs(dz) > ez + 0.02f) continue;
+            float gapX = Mathf.Abs(ex - Mathf.Abs(dx)), gapZ = Mathf.Abs(ez - Mathf.Abs(dz));
+            if (gapX < best) { best = gapX; result = new Vector3(-Mathf.Sign(dx), 0f, 0f); }
+            if (gapZ < best) { best = gapZ; result = new Vector3(0f, 0f, -Mathf.Sign(dz)); }
+        }
+        return result;
+    }
+
+    static float BedExtentZ(CargoItem item, Transform bed)
+    {
+        Vector3 oh = item.transform.lossyScale * 0.5f;
+        bool aligned = Mathf.Abs(Vector3.Dot(item.transform.right, bed.right)) > 0.7f;
+        return aligned ? oh.z : oh.x;
     }
 
     public void GetEdgePose(int index, out Vector3 worldPos, out Quaternion worldRot)
@@ -1155,16 +1345,14 @@ public class MiniStrapRoll : MonoBehaviour
         if (rollRenderer == null) return;
         // Side: one webbing tile per belt width (the roll's height), about 4 around
         SurfaceTextures.Apply(rollRenderer, SurfaceTextures.Webbing(false), new Vector2(4f, 1f), mpb);
+        SetColor(rollRenderer, BeltColor);
 
         if (rollEndMat == null)
         {
-            Color belt = new Color(0.82f, 0.41f, 0.12f);
-            var m = rollRenderer.sharedMaterial;
-            if (m != null && m.HasProperty(BaseColorId)) belt = m.GetColor(BaseColorId);
             var shader = RuntimeMaterials.LitShader;
             if (shader == null) return;
             rollEndMat = new Material(shader) { name = "StrapRollEnd" };
-            rollEndMat.SetTexture(SurfaceTextures.BaseMapId, SurfaceTextures.RollEnd(belt));
+            rollEndMat.SetTexture(SurfaceTextures.BaseMapId, SurfaceTextures.RollEnd(new Color(1f, 0.45f, 0.02f)));
             rollEndMat.SetColor(BaseColorId, Color.white);
         }
         for (int i = 0; i < 2; i++)

@@ -10,8 +10,8 @@ public class BedFrame : MonoBehaviour
     public float halfLengthM = 1.0f;
 
     [Header("Lashing points (rail anchors)")]
-    [Tooltip("Spacing between lashing points along each side rail, in MINI-bed meters (0.125 = 0.375 m real at 1:3, 16 per rail).")]
-    public float lashingSpacing = 0.125f;
+    [Tooltip("Spacing between lashing points along each side rail, in MINI-bed meters (0.1333 = 0.4 m real at 1:3).")]
+    public float lashingSpacing = 0.4f / 3f;
     public bool showLashingMarkers = true;
     public Color markerColor = new Color(0.98f, 0.82f, 0.2f);      // free: yellow, stands out on the grey rail
     public Color markerHighlight = new Color(0.25f, 0.95f, 0.45f);  // target of the strap being aimed
@@ -27,6 +27,24 @@ public class BedFrame : MonoBehaviour
     public Vector3 Forward => transform.forward;   // toward the front wall
     public Vector3 Right => transform.right;
     public float Yaw => transform.eulerAngles.y;
+
+    /// <summary>Distance between two neighbouring lashing points on a rail.</summary>
+    public float Spacing { get; private set; }
+    const float FirstRingFromFront = 0.05f;   // 15 cm at full size
+
+    // ---------- Cargo grid ----------
+    // 5 cm at full size. Every box footprint is a multiple of it, so boxes placed on the grid by
+    // their edges line up without gaps. Counted from the front wall and from the left rail.
+
+    public const float GridStep = 0.05f / 3f;
+
+    /// <summary>Moves the centre of a footprint (half-size ex, ez) so its edges lie on the grid.</summary>
+    public Vector2 SnapToGrid(float cx, float cz, float ex, float ez, float step)
+    {
+        float left = Mathf.Round((cx - ex + HalfWidth) / step) * step;
+        float front = Mathf.Round((HalfLength - cz - ez) / step) * step;
+        return new Vector2(left - HalfWidth + ex, HalfLength - front - ez);
+    }
 
     /// <summary>Local Z of every lashing point (same Z on both side rails).</summary>
     public readonly List<float> LashingZ = new List<float>();
@@ -57,10 +75,11 @@ public class BedFrame : MonoBehaviour
     {
         LashingZ.Clear();
         float spacing = Mathf.Max(0.05f, lashingSpacing);
-        int count = Mathf.Max(2, Mathf.FloorToInt((2f * HalfLength - 0.02f) / spacing) + 1);
-        float span = (count - 1) * spacing;
-        for (int i = 0; i < count; i++)
-            LashingZ.Add(-span * 0.5f + i * spacing);
+        int count = Mathf.Max(2, Mathf.FloorToInt((2f * HalfLength - FirstRingFromFront - 0.01f) / spacing) + 1);
+        Spacing = spacing;
+        // Counted from the front wall, so the rings line up with the cargo grid
+        for (int i = count - 1; i >= 0; i--)
+            LashingZ.Add(HalfLength - FirstRingFromFront - i * spacing);
 
         if (!showLashingMarkers) return;
 

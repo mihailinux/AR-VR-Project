@@ -28,7 +28,7 @@ public class EdgeProtector : MonoBehaviour
     XRGrabInteractable grab;
     Rigidbody rb;
     bool notifiedSpawner;
-    bool held;
+    bool held, targetFound;
     Vector3 baseScale;
     Transform preview;
 
@@ -101,6 +101,16 @@ public class EdgeProtector : MonoBehaviour
         grab = GetComponent<XRGrabInteractable>();
         rb = GetComponent<Rigidbody>();
         baseScale = transform.localScale;
+        ItemTooltip.Add(gameObject, () => grab.isHovered || grab.isSelected,
+            () => transform.position + Vector3.up * 0.13f, TooltipText);
+    }
+
+    string TooltipText()
+    {
+        string status = held ? Texts.Get(targetFound ? "edge.release" : "edge.carry")
+                      : AttachedStrap != null ? Texts.Get("edge.placed")
+                      : ItemTooltip.TakeLine("edge.how");
+        return ItemTooltip.Format(Texts.Get("edge.name"), Texts.Get("edge.facts"), status, held && targetFound ? "#4ADE80" : "#FDE68A");
     }
 
     void OnEnable()
@@ -145,6 +155,7 @@ public class EdgeProtector : MonoBehaviour
     {
         if (held) { held = false; HeldCount = Mathf.Max(0, HeldCount - 1); }
         if (preview != null) preview.gameObject.SetActive(false);
+        if (!gameObject.activeInHierarchy) return;   // removed while held (reset button)
 
         if (FindTarget(args.interactorObject, out var strap, out int edge))
         {
@@ -164,6 +175,7 @@ public class EdgeProtector : MonoBehaviour
         if (!held) return;
 
         bool found = FindTarget(grab.firstInteractorSelecting, out var strap, out int edge);
+        targetFound = found;
         if (found)
         {
             if (preview == null)
@@ -209,7 +221,7 @@ public class EdgeProtector : MonoBehaviour
         rb.isKinematic = false;
         rb.useGravity = true;
         StopAllCoroutines();
-        StartCoroutine(DespawnWhenIdle());
+        if (gameObject.activeInHierarchy) StartCoroutine(DespawnWhenIdle());
     }
 
     IEnumerator DespawnWhenIdle()

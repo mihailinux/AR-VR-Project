@@ -6,11 +6,8 @@ public class BoxSpawner : MonoBehaviour
     [System.Serializable]
     public class BoxType
     {
-        public string label;
-        public Vector3 realSizeM;   // X width, Y height, Z length (meters)
-        public float massKg;
+        public string label;              // same as the box's id in config.json
         public GameObject visualPrefab;   // optional model (e.g. from Free Stylized Cargo Props Pack)
-        public BoxType(string l, Vector3 s, float m) { label = l; realSizeM = s; massKg = m; }
     }
 
     public GameObject boxPrefab;      // the Cargo_Box prefab
@@ -19,14 +16,8 @@ public class BoxSpawner : MonoBehaviour
     public float spacingX = 0.5f;
     public float spacingZ = 0.6f;
 
-    public BoxType[] types =
-    {
-        new BoxType("Palette Kartons", new Vector3(0.8f, 1.0f, 1.2f), 600f),
-        new BoxType("Holzkiste",       new Vector3(0.8f, 0.9f, 1.2f), 850f),
-        new BoxType("Hohe Kiste",      new Vector3(0.6f, 1.6f, 0.8f), 300f),
-        new BoxType("Gitterbox",       new Vector3(1.0f, 1.0f, 1.2f), 400f),
-        new BoxType("Karton mittel",   new Vector3(0.4f, 0.4f, 0.6f), 20f),
-    };
+    [Tooltip("Only the models. Which boxes there are, their sizes and weights: StreamingAssets/Config/config.json")]
+    public BoxType[] types = new BoxType[0];
 
     readonly List<GameObject> spawned = new List<GameObject>();
 
@@ -42,20 +33,29 @@ public class BoxSpawner : MonoBehaviour
         float miniScale = boxPrefab.GetComponent<CargoItem>().miniScale;
         Vector3 top = supplyTable.position + Vector3.up * (supplyTable.lossyScale.y * 0.5f);
         float yaw = BedFrame.Mini != null ? BedFrame.Mini.Yaw : 0f;
-        int rows = Mathf.CeilToInt(types.Length / (float)columns);
+        var boxes = GameConfig.Current.boxes;
+        int rows = Mathf.CeilToInt(boxes.Length / (float)columns);
 
-        for (int i = 0; i < types.Length; i++)
+        for (int i = 0; i < boxes.Length; i++)
         {
             int col = i % columns, row = i / columns;
             float dx = (col - (columns - 1) / 2f) * spacingX;
             float dz = (row - (rows - 1) / 2f) * spacingZ;
-            float height = types[i].realSizeM.y * miniScale;
+            float height = boxes[i].heightM * miniScale;
 
-            Vector3 pos = new Vector3(top.x + dx, top.y + height * 0.5f + 0.005f, top.z + dz);
+            // Columns and rows follow the table, so it can be turned in the scene
+            Vector3 pos = top + supplyTable.TransformDirection(new Vector3(dx, 0f, dz))
+                        + Vector3.up * (height * 0.5f + 0.005f);
             var go = Instantiate(boxPrefab, pos, Quaternion.Euler(0f, yaw, 0f), transform);
-            go.name = types[i].label;
-            go.GetComponent<CargoItem>().Configure(types[i].realSizeM, types[i].massKg, types[i].visualPrefab);
+            go.name = boxes[i].id;
+            go.GetComponent<CargoItem>().Configure(boxes[i].Size, boxes[i].massKg, ModelFor(boxes[i].id));
             spawned.Add(go);
         }
+    }
+
+    GameObject ModelFor(string id)
+    {
+        foreach (var t in types) if (t.label == id) return t.visualPrefab;
+        return null;   // a plain box
     }
 }

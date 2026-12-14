@@ -7,20 +7,22 @@ using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 /// <summary>
-/// Rubber anti-slip mat strip. Grab one from the supply table and lay it on the mini bed:
-/// it snaps flat (0/90 degrees to the bed) and is tagged "AntiSlipMat", which CargoItem
-/// already detects (onMat / matCoverage). Mats must go down BEFORE the cargo: you can't
-/// drop one under a box, and a mat with cargo on it can't be picked up.
+/// Roll of anti-slip mat. Grab one from the supply table and let go over the mini bed: it unrolls
+/// into a strip across the full width, so the player only chooses where along the bed it goes.
+/// CargoItem reads <see cref="CoverageUnder"/> to see how much of a box stands on mats.
+/// Mats must go down BEFORE the cargo: a strip can't go under a box, and a strip with cargo on it
+/// can't be picked up. Picking up a free strip rolls it up again.
 /// Built entirely in code, so no prefab is needed (see <see cref="Create"/>).
 /// </summary>
 public class AntiSlipMat : MonoBehaviour
 {
-    // Real strip: 0.25 m x 1.0 m x 8 mm  ->  1:3 mini scale
-    // (1.0 m so it shows a little either side of a standard 0.8 m wide load)
-    public static Vector3 MiniSize = new Vector3(0.0833f, 0.003f, 0.3333f);
-    public static readonly Color RubberColor = new Color(0.36f, 0.36f, 0.38f);   // tints the granulate texture
-    // One texture tile per ~3 cm of mat at mini scale
-    static Vector2 RubberTiling => new Vector2(MiniSize.x / 0.03f, MiniSize.z / 0.03f);
+    // Real strip: 0.25 m wide, 8 mm thick, across the bed between the side rails (1:3 mini scale).
+    // X = width, Y = thickness, Z = length
+    public static Vector3 MiniSize => new Vector3(0.25f / 3f, 0.003f,
+        2f * ((BedFrame.Mini != null ? BedFrame.Mini.HalfWidth : 0.4f) - RailGap));
+    const float RailGap = 0.02f;             // keeps the lashing rings free
+    public const float RollRadius = 0.026f;  // 2.3 m of 8 mm mat, wound up
+    const float UnrollSeconds = 0.45f;
     public static readonly List<AntiSlipMat> all = new List<AntiSlipMat>();
 
 
@@ -30,10 +32,13 @@ public class AntiSlipMat : MonoBehaviour
 
     XRGrabInteractable grab;
     Rigidbody rb;
+    BoxCollider col;
+    Transform flat, roll;   // the laid-out strip and the wound-up roll
     Vector3 baseScale;
     bool notifiedSpawner;
     XRSelectFilterDelegate coveredFilter;
 
+    bool overBed, spotFree;   // while carried
     Transform preview;
     Renderer previewRend;
     GameObject twin;
@@ -46,19 +51,15 @@ public class AntiSlipMat : MonoBehaviour
 
     public static AntiSlipMat Create(Vector3 pos, Quaternion rot, Transform parent, StrapSpawner spawner)
     {
-        var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
-        go.name = "AntiSlipMat";
-        go.tag = "AntiSlipMat";
+        var go = new GameObject("AntiSlipMat") { tag = "AntiSlipMat" };
         int matLayer = LayerMask.NameToLayer("Mat");
         if (matLayer >= 0) go.layer = matLayer;
 
         go.transform.SetParent(parent, false);
         go.transform.SetPositionAndRotation(pos, rot);
-        go.transform.localScale = MiniSize;
-
-        var r = go.GetComponent<Renderer>();
-        SetColor(r, RubberColor);
-        SurfaceTextures.Apply(r, SurfaceTextures.Rubber(), RubberTiling, new MaterialPropertyBlock());
+        go.AddComponent<BoxCollider>();
+        BuildStrip(go.transform);
+        BuildRoll(go.transform);
 
         var body = go.AddComponent<Rigidbody>();
         body.isKinematic = true;
@@ -74,13 +75,107 @@ public class AntiSlipMat : MonoBehaviour
         return mat;
     }
 
-    static void SetColor(Renderer r, Color c)
+    static Transform BuildStrip(Transform parent)
     {
-        var block = new MaterialPropertyBlock();
-        r.GetPropertyBlock(block);
-        block.SetColor(BaseColorId, c);
-        block.SetColor(ColorId, c);
-        r.SetPropertyBlock(block);
+        var t = Part("Strip", PrimitiveType.Cube, parent);
+        SurfaceTextures.Apply(t.GetComponent<Renderer>(), SurfaceTextures.Mat(), new Vector2(1f, MiniSize.z / MiniSize.x), new MaterialPropertyBlock());
+        return t;
+    }
+
+    static Material rollEndMat;
+
+    // Lies on its side: the axis runs along the strip's width
+    static void BuildRoll(Transform parent)
+    {
+        var root = new GameObject("Roll").transform;
+        root.SetParent(parent, false);
+
+        var side = Part("Side", PrimitiveType.Cylinder, root);
+        side.localRotation = Quaternion.Euler(0f, 0f, 90f);
+        side.localScale = new Vector3(RollRadius * 2f, MiniSize.x * 0.5f, RollRadius * 2f);
+        SurfaceTextures.Apply(side.GetComponent<Renderer>(), SurfaceTextures.Mat(false), new Vector2(2f, 1f), new MaterialPropertyBlock());
+
+        if (rollEndMat == null)
+        {
+            rollEndMat = new Material(RuntimeMaterials.LitShader) { name = "MatRollEnd" };
+            rollEndMat.SetTexture(SurfaceTextures.BaseMapId, SurfaceTextures.RollEnd(new Color(0.3f, 0.32f, 0.36f)));
+            rollEndMat.SetColor(BaseColorId, Color.white);
+        }
+        for (int i = -1; i <= 1; i += 2)
+        {
+            var end = Part("End", PrimitiveType.Cylinder, root);
+            end.localPosition = new Vector3(i * MiniSize.x * 0.498f, 0f, 0f);
+            end.localRotation = side.localRotation;
+            end.localScale = new Vector3(RollRadius * 2.002f, 0.0004f, RollRadius * 2.002f);
+            end.GetComponent<Renderer>().sharedMaterial = rollEndMat;
+        }
+    }
+
+    static Transform Part(string name, PrimitiveType type, Transform parent)
+    {
+        var go = RuntimeMaterials.Primitive(type);
+        go.name = name;
+        DestroyImmediate(go.GetComponent<Collider>());   // never seen by the grab interactable
+        go.transform.SetParent(parent, false);
+        return go.transform;
+    }
+
+    /// <summary>0 = wound up, 1 = fully laid out. In between the roll runs from the near rail to the far one.</summary>
+    void SetUnrolled(float t)
+    {
+        Vector3 size = MiniSize;
+        bool laid = t > 0f;
+        flat.gameObject.SetActive(laid);
+        roll.gameObject.SetActive(t < 1f);
+        PoseStrip(flat, t);
+        roll.localScale = new Vector3(1f, Mathf.Sqrt(1f - t * 0.95f), Mathf.Sqrt(1f - t * 0.95f));
+        roll.localPosition = laid ? new Vector3(0f, RollRadius * roll.localScale.y, size.z * (0.5f - t)) : Vector3.zero;
+        col.size = laid ? size : new Vector3(size.x, RollRadius * 2f, RollRadius * 2f);
+        if (twin != null) PoseStrip(twin.transform.GetChild(0), t);
+    }
+
+    static void PoseStrip(Transform strip, float t)
+    {
+        Vector3 size = MiniSize;
+        strip.localScale = new Vector3(size.x, size.y, size.z * Mathf.Max(t, 0.001f));
+        strip.localPosition = new Vector3(0f, 0f, size.z * 0.5f * (1f - t));
+    }
+
+    IEnumerator Unroll()
+    {
+        for (float t = 0.02f; t < 1f; t += Time.deltaTime / UnrollSeconds)
+        {
+            SetUnrolled(t);
+            yield return null;
+        }
+        SetUnrolled(1f);
+        Sfx.Play(Sfx.Kind.MatSlap, transform.position, 0.9f, Random.Range(0.92f, 1.08f));
+    }
+
+    // ---------- Tooltip ----------
+
+    Vector3 TooltipAnchor()
+    {
+        // A laid strip: above its end on the player's side, where no box hides the panel
+        Vector3 p = transform.position;
+        if (IsOnBed) p += transform.forward * (MiniSize.z * 0.5f);
+        return p + Vector3.up * 0.13f;
+    }
+
+    string TooltipText()
+    {
+        var f = GameConfig.Current.friction;
+        float ratio = 3f;
+        string facts = Texts.Get("mat.facts", MiniSize.z * ratio, MiniSize.x * ratio) + "\n" + Texts.Get("mat.friction", f.withMat, f.withoutMat);
+        string status = null, color = "#FDE68A";
+        if (grab.isSelected && overBed)
+        {
+            status = Texts.Get(spotFree ? "mat.release" : "mat.blocked");
+            color = spotFree ? "#4ADE80" : "#F87171";
+        }
+        else if (IsOnBed) status = Texts.Get(IsCovered() ? "mat.covered" : "mat.placed");
+        else status = grab.isSelected ? Texts.Get("mat.carry") : ItemTooltip.TakeLine("mat.how");
+        return ItemTooltip.Format(Texts.Get("mat.name"), facts, status, color);
     }
 
     // ---------- Lifecycle ----------
@@ -89,8 +184,13 @@ public class AntiSlipMat : MonoBehaviour
     {
         grab = GetComponent<XRGrabInteractable>();
         rb = GetComponent<Rigidbody>();
+        col = GetComponent<BoxCollider>();
+        flat = transform.Find("Strip");
+        roll = transform.Find("Roll");
         baseScale = transform.localScale;
         mpb = new MaterialPropertyBlock();
+        SetUnrolled(0f);
+        ItemTooltip.Add(gameObject, () => grab.isHovered || grab.isSelected, TooltipAnchor, TooltipText);
     }
 
     void OnEnable()
@@ -121,8 +221,15 @@ public class AntiSlipMat : MonoBehaviour
     {
         StopAllCoroutines();
         transform.localScale = baseScale;
-        if (IsOnBed) CargoItem.MarkLayoutChanged();
+        if (IsOnBed)
+        {
+            CargoItem.MarkLayoutChanged();
+            // The strip rolls up into the hand, wherever along its length it was grabbed
+            var attach = grab.GetAttachTransform(args.interactorObject);
+            if (attach != null && attach != transform) attach.localPosition = Vector3.zero;
+        }
         IsOnBed = false;
+        SetUnrolled(0f);
         if (twin != null) twin.SetActive(false);
 
         if (!notifiedSpawner && spawner != null)
@@ -135,6 +242,7 @@ public class AntiSlipMat : MonoBehaviour
     void OnReleased(SelectExitEventArgs args)
     {
         if (preview != null) preview.gameObject.SetActive(false);
+        if (!gameObject.activeInHierarchy) return;   // removed while held (reset button)
 
         if (ComputeSnap(out Vector3 pos, out Quaternion rot, out bool valid) && valid)
         {
@@ -143,7 +251,7 @@ public class AntiSlipMat : MonoBehaviour
             transform.SetParent(BedFrame.Mini.transform, true);
             IsOnBed = true;
             UpdateTwin();
-            Sfx.Play(Sfx.Kind.MatSlap, pos, 0.9f, Random.Range(0.92f, 1.08f));
+            StartCoroutine(Unroll());
             CargoItem.MarkLayoutChanged();
             if (args.interactorObject is XRBaseInputInteractor input) input.SendHapticImpulse(0.35f, 0.05f);
         }
@@ -160,7 +268,8 @@ public class AntiSlipMat : MonoBehaviour
     {
         if (!grab.isSelected) return;
 
-        bool overBed = ComputeSnap(out Vector3 pos, out Quaternion rot, out bool valid);
+        overBed = ComputeSnap(out Vector3 pos, out Quaternion rot, out bool valid);
+        spotFree = valid;
         if (overBed && preview == null)
         {
             var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
@@ -203,38 +312,28 @@ public class AntiSlipMat : MonoBehaviour
         Transform bed = bf.transform;
 
         Vector3 local = bed.InverseTransformPoint(transform.position);
-        if (Mathf.Abs(local.x) > bf.HalfWidth + 0.05f || Mathf.Abs(local.z) > bf.HalfLength + 0.05f
+        if (Mathf.Abs(local.x) > bf.HalfWidth + 0.15f || Mathf.Abs(local.z) > bf.HalfLength + 0.05f
             || local.y < -0.05f || local.y > 0.45f)
             return false;
 
-        // Long side along the bed or across it, whichever is closer to how it's held
-        Vector3 fwd = Vector3.ProjectOnPlane(transform.forward, bed.up);
-        if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.ProjectOnPlane(transform.up, bed.up);
-        bool across = Mathf.Abs(Vector3.Dot(fwd.normalized, bed.right)) > 0.7071f;
+        // Always straight across the bed; the strip's +Z end is at the player's rail (bed +X)
+        float ex = MiniSize.z * 0.5f, ez = MiniSize.x * 0.5f;
+        // Same grid as the boxes, in double steps (10 cm at full size) so mats are easy to line up
+        const float step = BedFrame.GridStep * 2f;
+        float cz = KeepInside(bf.SnapToGrid(0f, local.z, ex, ez, step).y, step, bf.HalfLength - ez);
 
-        float ex = (across ? MiniSize.z : MiniSize.x) * 0.5f;
-        float ez = (across ? MiniSize.x : MiniSize.z) * 0.5f;
-        // Snap to a grid so mats land in tidy, predictable spots: half the lashing-point
-        // spacing (about 19 cm at full size), lined up with the lashing rows along the bed
-        // and centred across it.
-        float step = Mathf.Max(0.02f, bf.lashingSpacing * 0.5f);
-        float z0 = bf.LashingZ.Count > 0 ? bf.LashingZ[0] : 0f;
-        float cx = SnapInside(local.x, 0f, step, bf.HalfWidth - ex);
-        float cz = SnapInside(local.z, z0, step, bf.HalfLength - ez);
-
-        rot = bed.rotation * Quaternion.Euler(0f, across ? 90f : 0f, 0f);
-        pos = bed.TransformPoint(new Vector3(cx, bf.FloorTopY + MiniSize.y * 0.5f, cz));
-        valid = !OverlapsCargo(bed, cx, cz, ex, ez) && !OverlapsMat(bed, cx, cz, ex, ez);
+        rot = bed.rotation * Quaternion.Euler(0f, 90f, 0f);
+        pos = bed.TransformPoint(new Vector3(0f, bf.FloorTopY + MiniSize.y * 0.5f, cz));
+        valid = !OverlapsCargo(bed, 0f, cz, ex, ez) && !OverlapsMat(bed, 0f, cz, ex, ez);
         return true;
     }
 
-    /// <summary>Nearest grid position (origin + k * step) that stays within +-limit.</summary>
-    static float SnapInside(float v, float origin, float step, float limit)
+    /// <summary>Steps a grid position back until it lies within +-limit.</summary>
+    static float KeepInside(float v, float step, float limit)
     {
-        float snapped = origin + Mathf.Round((v - origin) / step) * step;
-        while (snapped > limit + 1e-4f) snapped -= step;
-        while (snapped < -limit - 1e-4f) snapped += step;
-        return Mathf.Clamp(snapped, -limit, limit);   // if the grid has no point inside, fall back to the edge
+        while (v > limit + 1e-4f) v -= step;
+        while (v < -limit - 1e-4f) v += step;
+        return Mathf.Clamp(v, -limit, limit);
     }
 
     static bool RectsOverlap(float ax, float az, float aex, float aez, float bx, float bz, float bex, float bez)
@@ -283,6 +382,24 @@ public class AntiSlipMat : MonoBehaviour
         return false;
     }
 
+    /// <summary>Share (0 to 1) of a box's footprint that stands on mats. Mats never overlap each other.</summary>
+    public static float CoverageUnder(Transform boxOnFloor)
+    {
+        if (BedFrame.Mini == null) return 0f;
+        Transform bed = BedFrame.Mini.transform;
+        Footprint(boxOnFloor, bed, boxOnFloor.lossyScale * 0.5f, out float cx, out float cz, out float ex, out float ez);
+        float area = 0f;
+        foreach (var m in all)
+        {
+            if (m == null || !m.IsOnBed) continue;
+            Footprint(m.transform, bed, MiniSize * 0.5f, out float x, out float z, out float bx, out float bz);
+            float w = Mathf.Min(cx + ex, x + bx) - Mathf.Max(cx - ex, x - bx);
+            float l = Mathf.Min(cz + ez, z + bz) - Mathf.Max(cz - ez, z - bz);
+            if (w > 0f && l > 0f) area += w * l;
+        }
+        return Mathf.Clamp01(area / (4f * ex * ez));
+    }
+
     /// <summary>True while any placed cargo stands on this mat.</summary>
     public bool IsCovered()
     {
@@ -302,17 +419,14 @@ public class AntiSlipMat : MonoBehaviour
 
         if (twin == null)
         {
-            twin = RuntimeMaterials.Primitive(PrimitiveType.Cube);
-            twin.name = "AntiSlipMat_Twin";
-            Destroy(twin.GetComponent<Collider>());
+            twin = new GameObject("AntiSlipMat_Twin");
             twin.transform.SetParent(TruckFrame.Instance.transform, false);
-            SetColor(twin.GetComponent<Renderer>(), RubberColor);
-            SurfaceTextures.Apply(twin.GetComponent<Renderer>(), SurfaceTextures.Rubber(), RubberTiling, new MaterialPropertyBlock());
+            twin.transform.localScale = Vector3.one * ratio;
+            BuildStrip(twin.transform);
         }
         twin.SetActive(true);
         twin.transform.localPosition = bed.InverseTransformPoint(transform.position) * ratio;
         twin.transform.localRotation = Quaternion.Inverse(bed.rotation) * transform.rotation;
-        twin.transform.localScale = MiniSize * ratio;
     }
 
     // ---------- Drop / despawn ----------

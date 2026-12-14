@@ -59,7 +59,7 @@ public class StrapSpawner : MonoBehaviour
         if (!spawnAntiSlipMats || supplyTable == null) return;
 
         Vector3 pos = TableTop + supplyTable.TransformDirection(matOffset)
-                    + Vector3.up * (AntiSlipMat.MiniSize.y * 0.5f + 0.001f);
+                    + Vector3.up * (AntiSlipMat.RollRadius + 0.001f);
         currentTableMat = AntiSlipMat.Create(pos, Quaternion.Euler(0f, BedYaw, 0f), transform, this);
     }
 

@@ -20,23 +20,12 @@ public static class CargoHandling
 
     // ---------- Rule table ----------
 
-    /// <summary>Handling rules for a cargo type, by its name (as set by the BoxSpawner).</summary>
+    /// <summary>Handling rules for a cargo type, by its id in config.json.</summary>
     public static Rules For(string cargoName, float massKg)
     {
-        switch (cargoName)
-        {
-            // Cartons shrink-wrapped on a pallet: stackable, but the cartons crush under heavy loads
-            case "Palette Kartons": return new Rules { thisWayUp = true, maxTopLoadKg = 400f };
-            // Solid wooden crate: very sturdy
-            case "Holzkiste":       return new Rules { thisWayUp = true, maxTopLoadKg = 1000f };
-            // Tall, top-heavy crate: must stand upright and nothing goes on it
-            case "Hohe Kiste":      return new Rules { thisWayUp = true, noStack = true };
-            // Steel mesh pallet box: built to be stacked
-            case "Gitterbox":       return new Rules { maxTopLoadKg = 1500f };
-            // Small carton with fragile contents: nothing on top
-            case "Karton mittel":   return new Rules { thisWayUp = true, fragile = true };
-            default:                return new Rules { maxTopLoadKg = massKg };
-        }
+        var box = GameConfig.Current.FindBox(cargoName);
+        if (box == null) return new Rules { maxTopLoadKg = massKg };
+        return new Rules { thisWayUp = box.thisWayUp, fragile = box.fragile, noStack = box.noStack, maxTopLoadKg = box.maxTopLoadKg };
     }
 
     // ---------- Stacking checks ----------
@@ -63,8 +52,8 @@ public static class CargoHandling
         if (top == null || support == null) return null;
 
         var r = support.Handling;
-        if (r.noStack) return $"{support.name} is marked DO NOT STACK";
-        if (r.fragile && r.maxTopLoadKg <= 0f) return $"{support.name} is FRAGILE: nothing on top";
+        if (r.noStack) return Texts.Get("stack.nostack", support.DisplayName);
+        if (r.fragile && r.maxTopLoadKg <= 0f) return Texts.Get("stack.fragile", support.DisplayName);
 
         // The new box (plus anything on it) adds weight to every box down the stack
         float added = top.massKg + LoadOn(top, null);
@@ -73,12 +62,12 @@ public static class CargoHandling
         {
             float load = LoadOn(b, top) + added;
             if (load > b.Handling.maxTopLoadKg + 0.01f)
-                return $"{b.name} takes max {b.Handling.maxTopLoadKg:0} kg on top ({load:0} kg)";
+                return Texts.Get("stack.overload", b.DisplayName, b.Handling.maxTopLoadKg, load);
             if (b.Handling.noStack) break;
         }
 
         if (top.massKg > support.massKg)
-            return $"heavy on light: {top.name} ({top.massKg:0} kg) on {support.name} ({support.massKg:0} kg)";
+            return Texts.Get("stack.heavy", top.DisplayName, top.massKg, support.DisplayName, support.massKg);
 
         return null;
     }
@@ -87,11 +76,11 @@ public static class CargoHandling
     public static string Summary(Rules r)
     {
         var parts = new List<string>(4);
-        if (r.thisWayUp) parts.Add("This way up");
-        if (r.fragile) parts.Add("<color=#F87171>Fragile</color>");
-        if (r.noStack) parts.Add("<color=#F87171>Do not stack</color>");
-        else if (r.maxTopLoadKg > 0f) parts.Add($"Max {r.maxTopLoadKg:0} kg on top");
-        else parts.Add("<color=#F87171>Nothing on top</color>");
+        if (r.thisWayUp) parts.Add(Texts.Get("rule.up"));
+        if (r.fragile) parts.Add($"<color=#F87171>{Texts.Get("rule.fragile")}</color>");
+        if (r.noStack) parts.Add($"<color=#F87171>{Texts.Get("rule.nostack")}</color>");
+        else if (r.maxTopLoadKg > 0f) parts.Add(Texts.Get("rule.max", r.maxTopLoadKg));
+        else parts.Add($"<color=#F87171>{Texts.Get("rule.nothing")}</color>");
         return string.Join("  •  ", parts);
     }
 
@@ -189,7 +178,7 @@ public static class CargoHandling
             textGo.transform.localPosition = new Vector3(0f, -0.3f, -0.001f);
             textGo.transform.localScale = new Vector3(1f / size, 1f / size, 1f);
             var tmp = textGo.AddComponent<TextMeshPro>();
-            tmp.text = $"<b>MAX {r.maxTopLoadKg:0} kg</b>";
+            tmp.text = $"<b>{Texts.Get("rule.sticker", r.maxTopLoadKg)}</b>";
             tmp.color = new Color(0.08f, 0.08f, 0.1f);
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.enableAutoSizing = true;

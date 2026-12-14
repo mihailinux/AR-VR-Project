@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using TMPro;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Filtering;
@@ -15,8 +14,6 @@ public class CargoItem : MonoBehaviour
     public float miniScale = 0.33333f;
 
     [Header("Detection")]
-    public float formFitGapM = 0.08f;
-    public float matCoverageNeeded = 0.33f;
     public float settleDelay = 0.6f;
     public float respawnBelowBedM = 0.5f;
     public float stillNeededS = 0.15f;
@@ -99,9 +96,7 @@ public class CargoItem : MonoBehaviour
     int placeMask;
 
     // Floating hover/grab spec tooltip
-    Transform tooltipRoot;
-    TextMeshPro tooltipText;
-    float nextTooltipRefresh;
+    ItemTooltip tooltip;
 
     Vector3 FrontDir => BedFrame.Mini != null ? BedFrame.Mini.Forward : Vector3.forward;
     float BaseYaw => BedFrame.Mini != null ? BedFrame.Mini.Yaw : 0f;
@@ -248,7 +243,6 @@ public class CargoItem : MonoBehaviour
     void OnDestroy()
     {
         if (ghost != null) Destroy(ghost.gameObject);
-        if (tooltipRoot != null) Destroy(tooltipRoot.gameObject);
     }
 
     void LockInPlace()
@@ -298,7 +292,6 @@ public class CargoItem : MonoBehaviour
         if (transform.position.y < bedY - respawnBelowBedM)
             ReturnToStart();
 
-        UpdateTooltip();
     }
 
     void OnCollisionEnter(Collision c)
@@ -343,7 +336,7 @@ public class CargoItem : MonoBehaviour
             problemFor = support;
             problemLayout = LayoutVersion;
             string p = previewValid ? CargoHandling.StackProblem(this, support) : null;
-            if (p != previewProblem) { previewProblem = p; RefreshTooltipText(); }
+            if (p != previewProblem) { previewProblem = p; tooltip.Refresh(); }
         }
         bool warnStack = previewProblem != null && SessionState.ShowHints;
 
@@ -358,7 +351,7 @@ public class CargoItem : MonoBehaviour
         if (ghostRend.material.color != c) ghostRend.material.color = c;
     }
 
-    void OnHoverIn(HoverEnterEventArgs args) { isHovered = true; UpdateColor(); RefreshTooltipText(); }
+    void OnHoverIn(HoverEnterEventArgs args) { isHovered = true; UpdateColor(); if (tooltip != null) tooltip.Refresh(); }
     void OnHoverOut(HoverExitEventArgs args) { isHovered = false; UpdateColor(); }
 
     void OnGrabbed(SelectEnterEventArgs args)
@@ -378,7 +371,7 @@ public class CargoItem : MonoBehaviour
         onBed = onMat = formFitFront = false;
         matCoverage = 0f;
         UpdateColor();
-        RefreshTooltipText();
+        tooltip.Refresh();
     }
 
     void OnReleased(SelectExitEventArgs args)
@@ -444,104 +437,56 @@ public class CargoItem : MonoBehaviour
 
     void CreateTooltip()
     {
-        var go = new GameObject(name + "_Tooltip");
-        tooltipRoot = go.transform;
-
-        // Dark backing plate for crisp legibility in VR
-        var bg = RuntimeMaterials.Primitive(PrimitiveType.Quad);
-        bg.name = "Bg";
-        Destroy(bg.GetComponent<Collider>());
-        bg.transform.SetParent(tooltipRoot, false);
-        bg.transform.localPosition = new Vector3(0f, 0f, 0.002f);
-        bg.transform.localScale = new Vector3(0.34f, 0.16f, 1f);
-        var bgMat = new Material(RuntimeMaterials.UnlitColorShader);
-        bgMat.color = new Color(0.08f, 0.09f, 0.12f);
-        bg.GetComponent<Renderer>().material = bgMat;
-
-        var textGo = new GameObject("Text");
-        textGo.transform.SetParent(tooltipRoot, false);
-        tooltipText = textGo.AddComponent<TextMeshPro>();
-        tooltipText.fontSize = 0.24f;
-        tooltipText.alignment = TextAlignmentOptions.Center;
-        tooltipText.rectTransform.sizeDelta = new Vector2(0.32f, 0.15f);
-        tooltipText.color = Color.white;
-
-        go.SetActive(false);
+        // Floats slightly above the top centre of the box
+        tooltip = ItemTooltip.Add(gameObject, () => isHovered || isHeld,
+            () => new Vector3(transform.position.x, box.bounds.max.y + 0.085f, transform.position.z), TooltipText);
     }
 
-    void UpdateTooltip()
+    string TooltipText()
     {
-        if (tooltipRoot == null) return;
-
-        bool show = isHovered || isHeld;
-        if (tooltipRoot.gameObject.activeSelf != show)
-        {
-            tooltipRoot.gameObject.SetActive(show);
-            if (show) RefreshTooltipText();
-        }
-        if (!show) return;
-
-        // Float slightly above the top center of the box
-        tooltipRoot.position = new Vector3(transform.position.x, box.bounds.max.y + 0.085f, transform.position.z);
-
-        if (Camera.main != null)
-        {
-            Vector3 toCam = tooltipRoot.position - Camera.main.transform.position;
-            toCam.y = 0f;
-            if (toCam.sqrMagnitude > 0.001f)
-                tooltipRoot.rotation = Quaternion.LookRotation(toCam);
-        }
-
-        if (Time.time >= nextTooltipRefresh)
-        {
-            RefreshTooltipText();
-            nextTooltipRefresh = Time.time + 0.25f;
-        }
-    }
-
-    void RefreshTooltipText()
-    {
-        if (tooltipText == null) return;
-
         GetStrapSummary(out int strapCount, out float totalDaN);
         string statusLine;
 
         if (isHeld)
             statusLine = previewProblem != null && SessionState.ShowHints
-                ? $"<color=#FB923C>Stacking: {previewProblem}</color>"
-                : "<color=#E879F9>Moving Cargo...</color>";
+                ? $"<color=#FB923C>{Texts.Get("box.stacking", previewProblem)}</color>"
+                : $"<color=#E879F9>{Texts.Get("box.moving")}</color>";
         else if (onSupply)
-            statusLine = "<color=#94A3B8>Ready on Supply Table</color>";
+            statusLine = $"<color=#94A3B8>{Texts.Get("box.table")}</color>";
         else if (!SessionState.ShowHints)
             statusLine = strapCount > 0 && isHovered
-                ? "<color=#94A3B8>Strapped: remove strap to move</color>"
-                : "<color=#94A3B8>Test mode: check with the manifest board</color>";
+                ? $"<color=#94A3B8>{Texts.Get("box.strapped")}</color>"
+                : $"<color=#94A3B8>{Texts.Get("box.test")}</color>";
         else if (!onBed)
-            statusLine = "<color=#F87171>Off Truck Bed</color>";
+            statusLine = $"<color=#F87171>{Texts.Get("box.offbed")}</color>";
         else
         {
             List<string> tags = new List<string>();
-            if (formFitFront) tags.Add("<color=#4ADE80>Form-Fit OK</color>");
+            if (formFitFront) tags.Add($"<color=#4ADE80>{Texts.Get("box.formfit")}</color>");
             if (strapCount > 0)
             {
-                string col = totalDaN >= 200f ? "#4ADE80" : "#FACC15";
-                tags.Add($"<color={col}>{strapCount} Strap ({totalDaN:0} daN)</color>");
+                string col = totalDaN >= GameConfig.Current.strap.goodForceDaN ? "#4ADE80" : "#FACC15";
+                tags.Add($"<color={col}>{Texts.Get("box.straps", strapCount, totalDaN)}</color>");
             }
-            if (stackedOn != null) tags.Add($"<color=#38BDF8>On: {stackedOn.name}</color>");
-            if (StackViolation != null) tags.Insert(0, "<color=#FB923C>Stacking rule broken</color>");
+            if (stackedOn != null) tags.Add($"<color=#38BDF8>{Texts.Get("box.on", stackedOn.DisplayName)}</color>");
+            if (StackViolation != null) tags.Insert(0, $"<color=#FB923C>{Texts.Get("box.stackbroken")}</color>");
             bool secured = tags.Count > 0;
-            if (onMat) tags.Add($"<color=#60A5FA>Anti-Slip {matCoverage * 100f:0}%</color>");
-            if (strapCount > 0 && isHovered) tags.Add("<color=#94A3B8>remove strap to move</color>");
-            if (!secured) tags.Insert(0, "<color=#FB923C>Unsecured on Bed</color>");
+            if (onMat) tags.Add($"<color=#60A5FA>{Texts.Get("box.mat", matCoverage * 100f)}</color>");
+            else if (matCoverage > 0f) tags.Add($"<color=#FACC15>{Texts.Get("box.matlow", matCoverage * 100f)}</color>");
+            if (strapCount > 0 && isHovered) tags.Add($"<color=#94A3B8>{Texts.Get("box.removestrap")}</color>");
+            if (!secured) tags.Insert(0, $"<color=#FB923C>{Texts.Get("box.unsecured")}</color>");
 
             statusLine = string.Join(" | ", tags);
         }
 
-        tooltipText.text = $"<b>{gameObject.name}</b>\n"
-                         + $"<color=#CBD5E1>{massKg:0} kg  •  {realSizeM.x:0.0}×{realSizeM.y:0.0}×{realSizeM.z:0.0} m</color>\n"
+        return $"<b>{DisplayName}</b>\n"
+                         + $"<color=#CBD5E1>{Texts.Get("board.specs", massKg, realSizeM.x, realSizeM.y, realSizeM.z)}</color>\n"
                          + $"<color=#FDE68A><size=80%>{CargoHandling.Summary(Handling)}</size></color>\n"
                          + statusLine;
     }
+
+    /// <summary>Name shown to the player (from the text file); the object's own name stays the type id.</summary>
+    public string DisplayName => Texts.Cargo(name);
 
     public bool IsStrapped()
     {
@@ -608,7 +553,7 @@ public class CargoItem : MonoBehaviour
     static bool FindFreeSpot(ref float cx, ref float cz, float ex, float ez,
                              float minX, float maxX, float minZ, float maxZ, List<Foot> others)
     {
-        const float eps = 0.0005f, tol = 0.0006f;
+        const float eps = 0f, tol = 0.0006f;
         float bestD = float.MaxValue, bx = cx, bz = cz;
         bool found = false;
 
@@ -655,10 +600,13 @@ public class CargoItem : MonoBehaviour
                     && local.y > -0.05f;
         if (!overBed) return false;
 
-        float bedMaxX = Mathf.Max(0f, halfW - extX - 0.0005f);
-        float bedMaxZ = Mathf.Max(0f, halfL - extZ - 0.0005f);
+        float bedMaxX = Mathf.Max(0f, halfW - extX);
+        float bedMaxZ = Mathf.Max(0f, halfL - extZ);
         float cx = Mathf.Clamp(local.x, -bedMaxX, bedMaxX);
         float cz = Mathf.Clamp(local.z, -bedMaxZ, bedMaxZ);
+        Vector2 g = BedFrame.Mini.SnapToGrid(cx, cz, extX, extZ, BedFrame.GridStep);
+        cx = Mathf.Clamp(g.x, -bedMaxX, bedMaxX);
+        cz = Mathf.Clamp(g.y, -bedMaxZ, bedMaxZ);
 
         feet.Clear();
         foreach (var o in all)
@@ -702,7 +650,7 @@ public class CargoItem : MonoBehaviour
             minX = Mathf.Max(minX, sMinX); maxX = Mathf.Min(maxX, sMaxX);
             minZ = Mathf.Max(minZ, sMinZ); maxZ = Mathf.Min(maxZ, sMaxZ);
 
-            if (minX > maxX || minZ > maxZ)
+            if (minX > maxX + 0.0006f || minZ > maxZ + 0.0006f)
             {
                 blocked = true;
             }
@@ -726,7 +674,7 @@ public class CargoItem : MonoBehaviour
 
         if (!blocked)
         {
-            float target = halfL - extZ - 0.0005f;
+            float target = halfL - extZ;
             if (target <= maxZ + 0.00001f && target >= cz && target - cz <= flushMagnetM)
             {
                 cz = target;
@@ -740,14 +688,14 @@ public class CargoItem : MonoBehaviour
                 if (overlapX)
                 {
                     float gap = (o.z - o.ez) - (cz + extZ);
-                    if (gap >= 0f && gap <= flushMagnetM) { cz += Mathf.Max(0f, gap - 0.0005f); flush = true; }
+                    if (gap >= 0f && gap <= flushMagnetM) { cz += gap; flush = true; }
                 }
                 if (overlapZ)
                 {
                     float gapR = (o.x - o.ex) - (cx + extX);
-                    if (gapR >= 0f && gapR <= flushMagnetM) { cx += Mathf.Max(0f, gapR - 0.0005f); flush = true; }
+                    if (gapR >= 0f && gapR <= flushMagnetM) { cx += gapR; flush = true; }
                     float gapL = (cx - extX) - (o.x + o.ex);
-                    if (gapL >= 0f && gapL <= flushMagnetM) { cx -= Mathf.Max(0f, gapL - 0.0005f); flush = true; }
+                    if (gapL >= 0f && gapL <= flushMagnetM) { cx -= gapL; flush = true; }
                 }
             }
             cx = Mathf.Clamp(cx, minX, maxX);
@@ -769,7 +717,7 @@ public class CargoItem : MonoBehaviour
         lastEvalLayout = LayoutVersion;
         Vector3 h = transform.lossyScale * 0.5f;
         float bottom = box.bounds.min.y;
-        int bedSamples = 0, matSamples = 0, supplySamples = 0;
+        int bedSamples = 0, supplySamples = 0;
 
         for (int i = -1; i <= 1; i++)
         for (int j = -1; j <= 1; j++)
@@ -779,29 +727,27 @@ public class CargoItem : MonoBehaviour
                       + transform.forward * (j * h.z * 0.8f);
             p.y = bottom + 0.02f;
 
-            bool bed = false, mat = false, supply = false;
+            bool bed = false, supply = false;
             int hitCount = Physics.RaycastNonAlloc(p, Vector3.down, evalHits, 0.06f, ~0, QueryTriggerInteraction.Collide);
             for (int k = 0; k < hitCount; k++)
             {
                 var hit = evalHits[k];
                 if (hit.collider.transform.IsChildOf(transform)) continue;
                 if (hit.collider.CompareTag("TruckBed")) bed = true;
-                if (hit.collider.CompareTag("AntiSlipMat")) mat = true;
                 if (hit.collider.CompareTag("SupplyTable")) supply = true;
 
                 var under = hit.collider.GetComponentInParent<CargoItem>();
                 if (under != null && under != this && under.placedOnBed) bed = true;
             }
             if (bed) bedSamples++;
-            if (mat) matSamples++;
             if (supply) supplySamples++;
         }
 
         onBed = bedSamples >= 5;
         onSupply = supplySamples >= 5;
         placedOnBed = onBed;
-        matCoverage = matSamples / 9f;
-        onMat = onBed && matCoverage >= matCoverageNeeded;
+        matCoverage = onBed && stackedOn == null ? AntiSlipMat.CoverageUnder(transform) : 0f;
+        onMat = onBed && matCoverage >= GameConfig.Current.mat.minCoverage;
         formFitVisited.Clear();
         formFitFront = onBed && CheckFormFitFront(formFitVisited);
         StackViolation = onBed && stackedOn != null ? CargoHandling.StackProblem(this, stackedOn) : null;
@@ -816,7 +762,7 @@ public class CargoItem : MonoBehaviour
         Vector3 h = transform.lossyScale * 0.5f;
         float ext = Mathf.Abs(Vector3.Dot(f, transform.right)) * h.x
                   + Mathf.Abs(Vector3.Dot(f, transform.forward)) * h.z;
-        float dist = ext + formFitGapM * miniScale;
+        float dist = ext + GameConfig.Current.formFit.maxGapM * miniScale;
 
         // Only the nearest hit that isn't this box matters
         int n = Physics.RaycastNonAlloc(transform.position, f, evalHits, dist, placeMask, QueryTriggerInteraction.Collide);

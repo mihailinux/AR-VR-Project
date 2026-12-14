@@ -13,6 +13,7 @@ public class Sfx : MonoBehaviour
     {
         RatchetClick,   // one handbrake-style notch while cranking
         RatchetFull,    // notch + lever-stop clunk at max tension
+        RatchetReturn,  // light tick of the pawl when the handle swings back
         StrapZip,       // strap laid over cargo: same simple pop
         StrapRelease,   // strap removed: simple pop
         Thud,           // cargo set down / landing
@@ -144,6 +145,7 @@ public class Sfx : MonoBehaviour
         {
             Kind.RatchetClick => RatchetClick(rnd),
             Kind.RatchetFull => RatchetFull(rnd),
+            Kind.RatchetReturn => RatchetClick(rnd),
             Kind.StrapZip => StrapPop(rnd),
             Kind.StrapRelease => StrapPop(rnd),
             Kind.Thud => Thud(rnd),

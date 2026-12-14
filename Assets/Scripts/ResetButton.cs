@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 [RequireComponent(typeof(XRSimpleInteractable))]
 public class ResetButton : MonoBehaviour
@@ -27,11 +28,13 @@ public class ResetButton : MonoBehaviour
         }
     }
 
-    void OnEnable() { inter.selectEntered.AddListener(OnPressed); }
-    void OnDisable() { inter.selectEntered.RemoveListener(OnPressed); }
+    void OnEnable() { inter.activated.AddListener(OnPressed); }
+    void OnDisable() { inter.activated.RemoveListener(OnPressed); }
 
-    void OnPressed(SelectEnterEventArgs args)
+    // Trigger while touching or pointing at the button (grip does nothing)
+    void OnPressed(ActivateEventArgs args)
     {
+        if (args.interactorObject is XRBaseInputInteractor input) input.SendHapticImpulse(0.5f, 0.05f);
         if (spawner != null) spawner.SpawnAll();
         if (strapSpawner != null) strapSpawner.ResetAllStraps();
         if (CargoManifestBoard.Instance != null) CargoManifestBoard.Instance.HideResults();
