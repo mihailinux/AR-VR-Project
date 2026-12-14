@@ -46,7 +46,7 @@ public class AntiSlipMat : MonoBehaviour
 
     public static AntiSlipMat Create(Vector3 pos, Quaternion rot, Transform parent, StrapSpawner spawner)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
         go.name = "AntiSlipMat";
         go.tag = "AntiSlipMat";
         int matLayer = LayerMask.NameToLayer("Mat");
@@ -163,7 +163,7 @@ public class AntiSlipMat : MonoBehaviour
         bool overBed = ComputeSnap(out Vector3 pos, out Quaternion rot, out bool valid);
         if (overBed && preview == null)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
             go.name = "AntiSlipMat_Preview";
             Destroy(go.GetComponent<Collider>());
             go.transform.localScale = MiniSize + new Vector3(0.002f, 0.001f, 0.002f);
@@ -302,7 +302,7 @@ public class AntiSlipMat : MonoBehaviour
 
         if (twin == null)
         {
-            twin = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            twin = RuntimeMaterials.Primitive(PrimitiveType.Cube);
             twin.name = "AntiSlipMat_Twin";
             Destroy(twin.GetComponent<Collider>());
             twin.transform.SetParent(TruckFrame.Instance.transform, false);

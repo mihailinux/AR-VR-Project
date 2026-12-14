@@ -26,7 +26,7 @@ public class CargoTwin : MonoBehaviour
             return;
         }
 
-        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
         go.name = name + "_Twin";
         go.SetActive(false);
         Destroy(go.GetComponent<Collider>());

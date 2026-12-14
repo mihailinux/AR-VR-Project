@@ -172,7 +172,7 @@ public static class CargoHandling
 
     static GameObject Sticker(Transform parent, Icon icon, float size, Rules r)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        var go = RuntimeMaterials.Primitive(PrimitiveType.Quad);
         go.name = "Sticker_" + icon;
         Object.DestroyImmediate(go.GetComponent<Collider>());
         go.transform.SetParent(parent, false);
@@ -207,7 +207,7 @@ public static class CargoHandling
     {
         if (iconMats.TryGetValue(icon, out var m) && m != null) return m;
         var tex = DrawIcon(icon);
-        var shader = Shader.Find("Unlit/Texture");
+        var shader = RuntimeMaterials.UnlitTextureShader;
         if (shader != null) m = new Material(shader) { mainTexture = tex };
         else
         {

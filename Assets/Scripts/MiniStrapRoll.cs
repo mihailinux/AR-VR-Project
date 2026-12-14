@@ -1161,7 +1161,7 @@ public class MiniStrapRoll : MonoBehaviour
             Color belt = new Color(0.82f, 0.41f, 0.12f);
             var m = rollRenderer.sharedMaterial;
             if (m != null && m.HasProperty(BaseColorId)) belt = m.GetColor(BaseColorId);
-            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            var shader = RuntimeMaterials.LitShader;
             if (shader == null) return;
             rollEndMat = new Material(shader) { name = "StrapRollEnd" };
             rollEndMat.SetTexture(SurfaceTextures.BaseMapId, SurfaceTextures.RollEnd(belt));
@@ -1169,7 +1169,7 @@ public class MiniStrapRoll : MonoBehaviour
         }
         for (int i = 0; i < 2; i++)
         {
-            var end = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            var end = RuntimeMaterials.Primitive(PrimitiveType.Cylinder);
             end.name = i == 0 ? "RollEndTop" : "RollEndBottom";
             DestroyImmediate(end.GetComponent<Collider>());   // never seen by the grab interactable
             end.transform.SetParent(transform, false);
@@ -1184,7 +1184,7 @@ public class MiniStrapRoll : MonoBehaviour
 
     static Renderer MakeCube(string name, Transform parent, Vector3 localPos, Vector3 localScale)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
         go.name = name;
         go.transform.SetParent(parent, false);
         go.transform.localPosition = localPos;

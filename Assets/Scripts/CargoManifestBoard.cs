@@ -71,34 +71,34 @@ public class CargoManifestBoard : MonoBehaviour
 
         // Post from the dock floor up to the bottom of the board
         float postTop = DefaultPosition.y - 0.2f;
-        var post = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        var post = RuntimeMaterials.Primitive(PrimitiveType.Cylinder);
         post.name = "BoardPost";
         Destroy(post.GetComponent<Collider>());
         post.transform.SetParent(transform, false);
         post.transform.rotation = Quaternion.identity;
         post.transform.position = new Vector3(DefaultPosition.x, (FloorY + postTop) * 0.5f, DefaultPosition.z) + transform.forward * 0.03f;
         post.transform.localScale = new Vector3(0.05f, (postTop - FloorY) * 0.5f, 0.05f);
-        var postMat = new Material(Shader.Find("Unlit/Color")) { color = new Color(0.25f, 0.27f, 0.3f) };
+        var postMat = new Material(RuntimeMaterials.UnlitColorShader) { color = new Color(0.25f, 0.27f, 0.3f) };
         post.GetComponent<Renderer>().material = postMat;
 
         // Outer metallic border frame
-        var frame = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var frame = RuntimeMaterials.Primitive(PrimitiveType.Cube);
         frame.name = "BoardFrame";
         Destroy(frame.GetComponent<Collider>());
         frame.transform.SetParent(transform, false);
         frame.transform.localScale = new Vector3(0.68f, 0.44f, 0.015f);
-        var frameMat = new Material(Shader.Find("Unlit/Color"));
+        var frameMat = new Material(RuntimeMaterials.UnlitColorShader);
         frameMat.color = new Color(0.18f, 0.20f, 0.24f);
         frame.GetComponent<Renderer>().material = frameMat;
 
         // Dark matte screen surface
-        var screen = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        var screen = RuntimeMaterials.Primitive(PrimitiveType.Quad);
         screen.name = "BoardScreen";
         Destroy(screen.GetComponent<Collider>());
         screen.transform.SetParent(transform, false);
         screen.transform.localPosition = new Vector3(0f, 0f, -0.0085f);
         screen.transform.localScale = new Vector3(0.64f, 0.40f, 1f);
-        var screenMat = new Material(Shader.Find("Unlit/Color"));
+        var screenMat = new Material(RuntimeMaterials.UnlitColorShader);
         screenMat.color = new Color(0.06f, 0.07f, 0.10f);
         screen.GetComponent<Renderer>().material = screenMat;
 
@@ -119,13 +119,13 @@ public class CargoManifestBoard : MonoBehaviour
     // "Check my load" button beside the board (Test mode only)
     private void BuildCheckButton()
     {
-        var btn = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var btn = RuntimeMaterials.Primitive(PrimitiveType.Cube);
         btn.name = "CheckLoadButton";
         btn.transform.SetParent(transform, false);
         btn.transform.localPosition = new Vector3(0.43f, -0.12f, -0.01f);
         btn.transform.localScale = new Vector3(0.16f, 0.08f, 0.03f);
         checkButtonRend = btn.GetComponent<Renderer>();
-        checkButtonRend.material = new Material(Shader.Find("Unlit/Color"));
+        checkButtonRend.material = new Material(RuntimeMaterials.UnlitColorShader);
 
         var textGo = new GameObject("Label");
         textGo.transform.SetParent(btn.transform, false);

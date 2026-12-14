@@ -82,7 +82,7 @@ public class EdgeProtector : MonoBehaviour
 
     static void Part(Transform parent, string name, Vector3 pos, Vector3 size, MaterialPropertyBlock mpb, bool shadows)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
         go.name = name;
         // Immediate: the grab interactable added next collects child colliders in its Awake
         DestroyImmediate(go.GetComponent<Collider>());

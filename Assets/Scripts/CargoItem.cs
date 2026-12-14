@@ -448,13 +448,13 @@ public class CargoItem : MonoBehaviour
         tooltipRoot = go.transform;
 
         // Dark backing plate for crisp legibility in VR
-        var bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        var bg = RuntimeMaterials.Primitive(PrimitiveType.Quad);
         bg.name = "Bg";
         Destroy(bg.GetComponent<Collider>());
         bg.transform.SetParent(tooltipRoot, false);
         bg.transform.localPosition = new Vector3(0f, 0f, 0.002f);
         bg.transform.localScale = new Vector3(0.34f, 0.16f, 1f);
-        var bgMat = new Material(Shader.Find("Unlit/Color"));
+        var bgMat = new Material(RuntimeMaterials.UnlitColorShader);
         bgMat.color = new Color(0.08f, 0.09f, 0.12f);
         bg.GetComponent<Renderer>().material = bgMat;
 
@@ -568,7 +568,7 @@ public class CargoItem : MonoBehaviour
 
     void CreateGhost()
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
         go.name = name + "_Preview";
         Destroy(go.GetComponent<Collider>());
         go.transform.localScale = transform.lossyScale;

@@ -90,7 +90,7 @@ public class TaskTablet : MonoBehaviour
         restPos = StandPosition + Vector3.up * (StandHeight + 0.075f);
         transform.SetPositionAndRotation(restPos, restRot);
 
-        var mat = new Material(Shader.Find("Unlit/Color")) { color = new Color(0.25f, 0.27f, 0.3f) };
+        var mat = new Material(RuntimeMaterials.UnlitColorShader) { color = new Color(0.25f, 0.27f, 0.3f) };
         var stand = new GameObject("TabletStand").transform;
         stand.SetPositionAndRotation(StandPosition, yaw);
         StandPart(stand, PrimitiveType.Cylinder, new Vector3(0f, StandHeight * 0.5f, 0.04f), new Vector3(0.04f, StandHeight * 0.5f, 0.04f), Quaternion.identity, mat);
@@ -105,7 +105,7 @@ public class TaskTablet : MonoBehaviour
 
     static void StandPart(Transform parent, PrimitiveType type, Vector3 localPos, Vector3 scale, Quaternion localRot, Material mat)
     {
-        var go = GameObject.CreatePrimitive(type);
+        var go = RuntimeMaterials.Primitive(type);
         go.name = "StandPart";
         Destroy(go.GetComponent<Collider>());
         go.transform.SetParent(parent, false);
@@ -167,12 +167,12 @@ public class TaskTablet : MonoBehaviour
     void Build()
     {
         // Dark mode: near-black aluminium body, very dark screen, light text
-        var bodyMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        var bodyMat = new Material(RuntimeMaterials.LitShader);
         bodyMat.SetColor("_BaseColor", new Color(0.09f, 0.095f, 0.11f));
         bodyMat.SetFloat("_Smoothness", 0.55f);
         bodyMat.SetFloat("_Metallic", 0.6f);
-        var screenMat = new Material(Shader.Find("Unlit/Color")) { color = new Color(0.055f, 0.065f, 0.085f) };
-        var lensMat = new Material(Shader.Find("Unlit/Color")) { color = new Color(0.02f, 0.02f, 0.025f) };
+        var screenMat = new Material(RuntimeMaterials.UnlitColorShader) { color = new Color(0.055f, 0.065f, 0.085f) };
+        var lensMat = new Material(RuntimeMaterials.UnlitColorShader) { color = new Color(0.02f, 0.02f, 0.025f) };
 
         const float bezel = 0.009f, depth = 0.007f;
         // Body: rounded slab like a real tablet

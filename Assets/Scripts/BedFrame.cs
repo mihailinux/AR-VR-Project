@@ -129,7 +129,7 @@ public class BedFrame : MonoBehaviour
 
     static Renderer MakePart(Transform parent, Vector3 pos, Vector3 scale)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
         Destroy(go.GetComponent<Collider>());
         go.transform.SetParent(parent, false);
         go.transform.localPosition = pos;
