@@ -67,20 +67,21 @@ public class EdgeProtector : MonoBehaviour
     /// <summary>
     /// Builds the L shape under <paramref name="parent"/>. Origin = the cargo corner,
     /// local +Z points into the cargo top, local -Y runs down the cargo side.
+    /// With a <paramref name="material"/> that one is used as it is and the colour is ignored.
     /// </summary>
-    public static void BuildShape(Transform parent, Color color, bool castShadows, float scale = 1f)
+    public static void BuildShape(Transform parent, Color color, bool castShadows, float scale = 1f, Material material = null)
     {
         var mpb = new MaterialPropertyBlock();
         mpb.SetColor(BaseColorId, color);
         mpb.SetColor(ColorId, color);
 
         Part(parent, "Top", new Vector3(0f, Thick * 0.5f, Flap * 0.5f) * scale,
-             new Vector3(Length, Thick, Flap + Thick) * scale, mpb, castShadows);
+             new Vector3(Length, Thick, Flap + Thick) * scale, mpb, castShadows, material);
         Part(parent, "Side", new Vector3(0f, -Flap * 0.5f, -Thick * 0.5f) * scale,
-             new Vector3(Length, Flap + Thick, Thick) * scale, mpb, castShadows);
+             new Vector3(Length, Flap + Thick, Thick) * scale, mpb, castShadows, material);
     }
 
-    static void Part(Transform parent, string name, Vector3 pos, Vector3 size, MaterialPropertyBlock mpb, bool shadows)
+    static void Part(Transform parent, string name, Vector3 pos, Vector3 size, MaterialPropertyBlock mpb, bool shadows, Material material)
     {
         var go = RuntimeMaterials.Primitive(PrimitiveType.Cube);
         go.name = name;
@@ -90,7 +91,8 @@ public class EdgeProtector : MonoBehaviour
         go.transform.localPosition = pos;
         go.transform.localScale = size;
         var r = go.GetComponent<Renderer>();
-        r.SetPropertyBlock(mpb);
+        if (material != null) r.sharedMaterial = material;
+        else r.SetPropertyBlock(mpb);
         if (!shadows) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 

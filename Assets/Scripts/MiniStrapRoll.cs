@@ -76,7 +76,6 @@ public class MiniStrapRoll : MonoBehaviour
 
     /// <summary>Belt colour without tension. Above 1 on purpose: keeps the orange bright in the shade.</summary>
     static readonly Color BeltColor = new Color(1.5f, 0.6f, 0.02f);
-    static readonly Color TightColor = new Color(0.15f, 1.1f, 0.25f);
 
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -133,6 +132,7 @@ public class MiniStrapRoll : MonoBehaviour
     Transform nearHook, farHook;
     TextMeshPro tensionText;
     Transform tensionBacking;
+    float readoutUntil;     // the tension number stays a moment after pumping
     XRSimpleInteractable crankGrab, removeGrab;
     IXRSelectInteractor crankHand;
     float prevHandAngle;
@@ -208,7 +208,7 @@ public class MiniStrapRoll : MonoBehaviour
         UpdateCranking();
         UpdateRemoveHold();
         UpdateEdgeHints();
-        FaceTextTowardCamera();
+        UpdateReadout();
     }
 
     // ======================================================================
@@ -661,6 +661,7 @@ public class MiniStrapRoll : MonoBehaviour
         simpleInteractable.selectExited.AddListener(args =>
         {
             crankHand = null;
+            readoutUntil = Time.time + 1.5f;
             // Handle springs back: the pawl rattles over the teeth
             if (RatchetSounds && prevHandAngle > ClickDegrees)
                 Sfx.Play(Sfx.Kind.RatchetReturn, crankPivot.position, 0.3f, 0.95f);
@@ -675,6 +676,8 @@ public class MiniStrapRoll : MonoBehaviour
         tensionText.alignment = TextAlignmentOptions.Center;
         tensionText.rectTransform.sizeDelta = new Vector2(0.4f, 0.15f);
         tensionBacking = ItemTooltip.Backing(textGo.transform, Vector2.one);
+        textGo.transform.localScale = Vector3.one * 0.7f;
+        textGo.SetActive(false);
     }
 
     void BuildRemoveButton(Transform bed)
@@ -739,20 +742,29 @@ public class MiniStrapRoll : MonoBehaviour
         CargoItem.MarkLayoutChanged();
     }
 
-    void FaceTextTowardCamera()
+    // The tension number floats above the ratchet only while this strap is being pumped.
+    // Otherwise it is in the tooltip, so a row of straps doesn't hide the load behind signs.
+    void UpdateReadout()
     {
-        if (tensionText != null) ItemTooltip.FaceCamera(tensionText.transform);
+        if (tensionText == null) return;
+        bool show = ReadoutVisible;
+        if (tensionText.gameObject.activeSelf != show) tensionText.gameObject.SetActive(show);
+        if (show) ItemTooltip.FaceCamera(tensionText.transform);
     }
+
+    bool ReadoutVisible => crankHand != null || Time.time < readoutUntil;
+
+    string TensionLine => $"{currentPretensionN * 0.1f:0} / {maxPretensionN * 0.1f:0} daN";
 
     // ---------- Tooltip ----------
 
     // A placed strap shows it while its ratchet handle or red button is pointed at (not while pumping)
     bool TooltipVisible() => !isPlacedOnBed
         ? grab.isHovered || grab.isSelected
-        : crankHand == null && ((crankGrab != null && crankGrab.isHovered) || (removeGrab != null && removeGrab.isHovered));
+        : !ReadoutVisible && ((crankGrab != null && crankGrab.isHovered) || (removeGrab != null && removeGrab.isHovered));
 
     Vector3 TooltipAnchor() => isPlacedOnBed && tensionText != null
-        ? tensionText.transform.position + Vector3.up * 0.13f
+        ? tensionText.transform.position
         : transform.position + Vector3.up * 0.13f;
 
     string TooltipText()
@@ -777,8 +789,8 @@ public class MiniStrapRoll : MonoBehaviour
             return ItemTooltip.Format(title, rollFacts, Texts.Get(how), color);
         }
 
-        string facts = Texts.Get("strap.holds", securedCargo.Count);
-        if (removeGrab.isHovered) return ItemTooltip.Format(title, facts, Texts.Get("strap.remove"), "#F87171");
+        if (removeGrab.isHovered) return ItemTooltip.Format(title, null, Texts.Get("strap.remove"), "#F87171");
+        string facts = TensionLine;
         int open = UnprotectedEdgeCount;
         if (SessionState.ShowHints && open > 0) facts += "\n" + Texts.Get("strap.edges", open);
         return ItemTooltip.Format(title, facts, Texts.Get(currentPretensionN < maxPretensionN ? "strap.crank" : "strap.full"));
@@ -850,13 +862,12 @@ public class MiniStrapRoll : MonoBehaviour
     void UpdateTensionVisuals()
     {
         float ratio = Mathf.Clamp01(currentPretensionN / maxPretensionN);
-        Color beltColor = Color.Lerp(BeltColor, TightColor, ratio);
 
-        SetColor(strapRenderer, beltColor);
-        SetColor(twinRenderer, beltColor);
-        SetColor(spoolWebbingRenderer, beltColor);
-        SetColor(feedRenderer, beltColor);
-        SetColor(loopRenderer, beltColor);
+        SetColor(strapRenderer, BeltColor);
+        SetColor(twinRenderer, BeltColor);
+        SetColor(spoolWebbingRenderer, BeltColor);
+        SetColor(feedRenderer, BeltColor);
+        SetColor(loopRenderer, BeltColor);
         if (spoolWebbing != null)
         {
             // The spool fills up as the belt is wound on
@@ -866,10 +877,7 @@ public class MiniStrapRoll : MonoBehaviour
 
         if (tensionText != null)
         {
-            float daN = currentPretensionN * 0.1f;
-            float maxDaN = maxPretensionN * 0.1f;
-            string line = $"{daN:0} / {maxDaN:0} daN";
-            if (currentPretensionN <= 0f) line += $"\n<size=70%>{Texts.Get("strap.pump")}</size>";
+            string line = TensionLine;
             tensionText.text = line;
             tensionText.color = Color.Lerp(new Color(1f, 0.65f, 0.2f), new Color(0.3f, 0.9f, 0.45f), ratio);
             Vector2 size = tensionText.GetPreferredValues(line);
@@ -1313,11 +1321,24 @@ public class MiniStrapRoll : MonoBehaviour
         }
     }
 
-    // Red "place a protector here" markers, only while someone carries a protector.
+    static Material edgeHintMat;
+
+    // One see-through red for all markers, softly pulsing so it reads as "something goes here"
+    static Material EdgeHintMaterial()
+    {
+        if (edgeHintMat == null) edgeHintMat = new Material(RuntimeMaterials.SeeThrough) { name = "EdgeHint" };
+        float wave = 0.5f + 0.5f * Mathf.Sin(Time.time * 3.5f);
+        edgeHintMat.SetColor(BaseColorId, new Color(1f, 0.12f, 0.08f, Mathf.Lerp(0.3f, 0.65f, wave)));
+        return edgeHintMat;
+    }
+
+    // Red "place a protector here" markers in the shape of a protector. Show mode: on every free
+    // edge. Practice: only while someone carries a protector. Test: never.
     void UpdateEdgeHints()
     {
         bool show = SessionState.AlwaysShowEdgeHints
                  || (SessionState.ShowEdgeHints && EdgeProtector.HeldCount > 0);
+        Material mat = show ? EdgeHintMaterial() : null;
         foreach (var e in edges)
         {
             bool want = show && e.protector == null;
@@ -1327,7 +1348,7 @@ public class MiniStrapRoll : MonoBehaviour
                 t.SetParent(placedRoot.transform, false);
                 t.localPosition = e.localPos;
                 t.localRotation = Quaternion.LookRotation(e.localInto, Vector3.up);
-                EdgeProtector.BuildShape(t, new Color(1f, 0.2f, 0.15f), false, 1.08f);
+                EdgeProtector.BuildShape(t, Color.red, false, 1.3f, mat);
                 e.hint = t;
             }
             if (e.hint != null && e.hint.gameObject.activeSelf != want) e.hint.gameObject.SetActive(want);

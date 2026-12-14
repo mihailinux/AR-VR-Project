@@ -13,6 +13,7 @@ public class ItemTooltip : MonoBehaviour
     Func<Vector3> anchor;
     Func<string> content;
     const float PanelWidth = 0.38f, TextWidth = 0.36f, MinHeight = 0.14f;
+    const float Size = 0.7f;   // whole panel; small enough not to hide the load
 
     GameObject panel;
     Transform backing;
@@ -87,6 +88,7 @@ public class ItemTooltip : MonoBehaviour
     void Build()
     {
         panel = new GameObject(name + "_Tooltip");
+        panel.transform.localScale = Vector3.one * Size;
         backing = Backing(panel.transform, new Vector2(PanelWidth, MinHeight));
 
         var textGo = new GameObject("Text");

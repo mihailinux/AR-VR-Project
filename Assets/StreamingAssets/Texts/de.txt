@@ -73,9 +73,6 @@ stack.fragile = {0} ist zerbrechlich, nichts daraufstellen
 stack.overload = {0} trägt max. {1:0} kg ({2:0} kg liegen auf)
 stack.heavy = Schwer auf leicht: {0} ({1:0} kg) auf {2} ({3:0} kg)
 
-# Ratsche / ratchet
-strap.pump = Hebel pumpen
-
 # Packstücke: links der Name aus dem Spiel, rechts der angezeigte Name / cargo names
 cargo.Palette Kartons = Palette Kartons
 cargo.Holzkiste = Holzkiste
@@ -106,10 +103,9 @@ strap.hook = <b>Grip</b> weiter halten, zu einem Ring gehen
 strap.trigger = <b>Trigger</b> drücken: einhängen
 strap.choose = Ring gegenüber wählen, dann <b>Trigger</b>
 strap.nocargo = Kein Packstück unter dem Gurt
-strap.holds = Gesicherte Packstücke: {0}
 strap.edges = Kanten ohne Schutz: {0}
 strap.full = Voll gespannt
-strap.crank = <b>Grip</b> am Hebel halten und pumpen
+strap.crank = <b>Grip</b> halten und pumpen
 strap.remove = <b>Trigger</b> 1 Sekunde halten: Gurt entfernen
 mat.name = Antirutschmatte
 mat.facts = {0:0.0} × {1:0.00} m
@@ -127,3 +123,7 @@ edge.how = An die Kante unter einem Gurt setzen
 edge.carry = <b>Grip</b> weiter halten, an die Gurtkante
 edge.release = <b>Grip</b> loslassen: aufsetzen
 edge.placed = <b>Grip</b> halten: abnehmen
+
+# Hauptmenü / main menu
+menu.randomboxes.on = Kisten zufällig: <b>An</b>
+menu.randomboxes.off = Kisten zufällig: <b>Aus</b>

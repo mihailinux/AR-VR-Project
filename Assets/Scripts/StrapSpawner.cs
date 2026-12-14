@@ -31,6 +31,23 @@ public class StrapSpawner : MonoBehaviour
         SpawnFreshMat();
     }
 
+    /// <summary>The part of the table where the tools lie (x, z in the table's directions, metres). Boxes stay off it.</summary>
+    public Rect ToolArea
+    {
+        get
+        {
+            const float half = 0.05f;   // the widest tool, the mat roll, reaches 4 cm from its centre
+            var area = new Rect(tableOffset.x - half, tableOffset.z - half, half * 2f, half * 2f);
+            if (spawnEdgeProtectors) area = Around(area, protectorOffset, half);
+            if (spawnAntiSlipMats) area = Around(area, matOffset, half);
+            return area;
+        }
+    }
+
+    static Rect Around(Rect r, Vector3 p, float half) => Rect.MinMaxRect(
+        Mathf.Min(r.xMin, p.x - half), Mathf.Min(r.yMin, p.z - half),
+        Mathf.Max(r.xMax, p.x + half), Mathf.Max(r.yMax, p.z + half));
+
     Vector3 TableTop => supplyTable.position + Vector3.up * (supplyTable.lossyScale.y * 0.5f);
     float BedYaw => BedFrame.Mini != null ? BedFrame.Mini.Yaw : 0f;
 

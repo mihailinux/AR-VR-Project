@@ -1,9 +1,18 @@
+using UnityEngine;
+
 public enum Phase { Show, Practice, Test }
 
 public static class SessionState
 {
     public static int Level = 1;
     public static Phase Phase = Phase.Show;
+
+    /// <summary>Boxes lie in random spots on the table (menu: Settings). Remembered on the device.</summary>
+    public static bool RandomBoxes
+    {
+        get => PlayerPrefs.GetInt("RandomBoxes", 1) == 1;
+        set { PlayerPrefs.SetInt("RandomBoxes", value ? 1 : 0); PlayerPrefs.Save(); }
+    }
 
     // What each mode turns on (chosen in the main menu):
     //   Show     - everything visible, plus edge-protector markers on every unprotected edge.
