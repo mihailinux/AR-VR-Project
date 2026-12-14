@@ -1,0 +1,129 @@
+# All texts in the game (English). Format: key = text
+# Only change the part right of the =. Keep {0}, {1} and <b>...</b>. \n = line break.
+# Save the file as UTF-8.
+
+# Frachtpapier-Tafel / manifest board
+board.title = CARGO MANIFEST & LOAD STATUS
+board.mode = {0} MODE
+mode.show = SHOW
+mode.practice = PRACTICE
+mode.test = TEST
+board.config = ERROR IN CONFIG.JSON: default values in use
+board.summary = Loaded: {0}/{1} boxes ({2:0} kg)   |   Straps: {3}
+board.weight = {0:0} kg
+board.specs = {0:0} kg ({1:0.0} × {2:0.0} × {3:0.0} m)
+board.state.held = [In hand]
+board.state.loaded = Loaded
+board.state.notloaded = Not loaded
+board.state.table = On table
+board.state.offbed = Off the bed
+board.state.unsecured = UNSECURED
+board.state.formfit = Form fit OK
+board.state.strap = Strap {0:0} daN
+board.state.stacked = Stacked
+board.state.mat = Anti-slip OK
+board.state.matlow = Not enough mat
+board.test.hint = Load and secure the cargo, then press <b>Check my load</b>.
+board.warn.matonly = • <b>{0}</b> is on an anti-slip mat but still needs form fit or a strap
+board.warn.loose = • <b>{0}</b> is loose on the bed (needs form fit or a strap)
+board.warn.tall = • <b>{0}</b> is tall ({1:0.0} m): high tipping risk without a strap
+board.warn.stack = • <b>Stacking:</b> {0}. Move <b>{1}</b>
+board.warn.edges = • <b>{0} cargo edge(s)</b> under straps without edge protector
+board.warn.tension = • <b>{0} strap(s)</b> under {1:0} daN: pump the ratchet handle
+board.warn.missing = • <b>{0} box(es)</b> not loaded on the truck
+board.warn.more = + {0} more
+board.alerts = LOAD CHECKLIST ALERTS:
+board.failed = NOT READY: {0} issue(s) found
+board.passed = PASSED: all cargo loaded and secured!
+board.ready = All loaded cargo secured. Ready for the DRIVE TEST!
+board.button.check = Check my load
+board.button.hide = Hide results
+
+# Tablet
+tablet.title = LOADING ORDER
+tablet.secure = secure it
+tablet.done = All cargo loaded and secured.
+tablet.done.test = All loaded. Press Check my load.
+
+# Infofeld über den Packstücken / tooltip above the boxes
+box.moving = Moving cargo...
+box.stacking = Stacking: {0}
+box.table = Ready on supply table
+box.strapped = Strapped: remove strap to move
+box.test = Test mode: check with the manifest board
+box.offbed = Off the truck bed
+box.formfit = Form fit OK
+box.straps = {0}x strap ({1:0} daN)
+box.on = On: {0}
+box.stackbroken = Stacking rule broken
+box.mat = Anti-slip {0:0}%
+box.matlow = Not enough mat: {0:0} %
+box.removestrap = remove strap to move
+box.unsecured = Unsecured on bed
+
+# Handhabungshinweise und Stapelregeln / handling marks and stacking rules
+rule.up = This way up
+rule.fragile = Fragile
+rule.nostack = Do not stack
+rule.max = Max {0:0} kg on top
+rule.nothing = Nothing on top
+rule.sticker = MAX {0:0} kg
+stack.nostack = {0} is marked DO NOT STACK
+stack.fragile = {0} is FRAGILE: nothing on top
+stack.overload = {0} takes max {1:0} kg on top ({2:0} kg)
+stack.heavy = Heavy on light: {0} ({1:0} kg) on {2} ({3:0} kg)
+
+# Ratsche / ratchet
+strap.pump = pump the handle
+
+# Packstücke: links der Name aus dem Spiel, rechts der angezeigte Name / cargo names
+cargo.Palette Kartons = Pallet of cartons
+cargo.Holzkiste = Wooden crate
+cargo.Hohe Kiste = Tall crate
+cargo.Gitterbox = Mesh box
+cargo.Karton mittel = Medium carton
+
+# Texte in den Szenen: links das englische Original / texts placed in the scenes
+scene.RESET = RESET
+scene.Play = Play
+scene.Levels = Levels
+scene.Settings = Settings
+scene.Quit = Quit
+scene.Back = Back
+scene.Show = Show
+scene.Practice = Practice
+scene.Test = Test
+scene.Level 1 = Level 1
+scene.Level 2 = Level 2
+scene.Level 3 = Level 3
+scene.Level 4 = Level 4
+
+# Tooltips for strap, mat and edge protector
+strap.name = Lashing strap
+strap.facts = Pretension up to {0:0} daN
+strap.how = Hook it to a yellow ring
+strap.hook = Keep holding <b>Grip</b>, go to a ring
+strap.trigger = Press <b>Trigger</b>: hook on
+strap.choose = Choose the ring opposite, then <b>Trigger</b>
+strap.nocargo = No box under the strap
+strap.holds = Boxes secured: {0}
+strap.edges = Edges without protector: {0}
+strap.full = Fully tightened
+strap.crank = Hold <b>Grip</b> on the handle and pump
+strap.remove = Hold <b>Trigger</b> for 1 second: remove strap
+mat.name = Anti-slip mat
+mat.facts = {0:0.0} × {1:0.00} m
+mat.friction = Friction {0:0.0} (without mat {1:0.0})
+mat.how = Lay it across before loading
+mat.carry = Keep holding <b>Grip</b>, go over the truck bed
+mat.release = Let go of <b>Grip</b>: unroll
+mat.blocked = No room: box or mat in the way
+mat.placed = Hold <b>Grip</b>: roll up
+mat.covered = Take the box away first
+edge.name = Edge protector
+item.take = Hold <b>Grip</b>: pick up
+edge.facts = Protects strap and cargo
+edge.how = Put it on an edge under a strap
+edge.carry = Keep holding <b>Grip</b>, go to a strap edge
+edge.release = Let go of <b>Grip</b>: attach
+edge.placed = Hold <b>Grip</b>: take off

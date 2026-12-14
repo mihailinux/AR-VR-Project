@@ -1,0 +1,129 @@
+# Alle Texte im Spiel (Deutsch). Format: schluessel = Text
+# Nur den Teil rechts vom = ändern. {0}, {1} und <b>...</b> stehen lassen. \n = Zeilenumbruch.
+# Datei als UTF-8 speichern.
+
+# Frachtpapier-Tafel / manifest board
+board.title = LADELISTE & LADUNGSSTATUS
+board.mode = MODUS: {0}
+mode.show = ZEIGEN
+mode.practice = ÜBEN
+mode.test = TEST
+board.config = FEHLER IN CONFIG.JSON: Standardwerte aktiv
+board.summary = Geladen: {0}/{1} Packstücke ({2:0} kg)   |   Gurte: {3}
+board.weight = {0:0} kg
+board.specs = {0:0} kg ({1:0.0} × {2:0.0} × {3:0.0} m)
+board.state.held = [In der Hand]
+board.state.loaded = Geladen
+board.state.notloaded = Nicht geladen
+board.state.table = Auf dem Tisch
+board.state.offbed = Nicht auf der Ladefläche
+board.state.unsecured = UNGESICHERT
+board.state.formfit = Formschluss OK
+board.state.strap = Gurt {0:0} daN
+board.state.stacked = Gestapelt
+board.state.mat = Antirutschmatte OK
+board.state.matlow = Zu wenig Matte
+board.test.hint = Ladung laden und sichern, dann <b>Ladung prüfen</b> drücken.
+board.warn.matonly = • <b>{0}</b> liegt auf einer Antirutschmatte, braucht aber noch Formschluss oder einen Gurt
+board.warn.loose = • <b>{0}</b> steht ungesichert (Formschluss oder Gurt nötig)
+board.warn.tall = • <b>{0}</b> ist hoch ({1:0.0} m): ohne Gurt hohe Kippgefahr
+board.warn.stack = • <b>Stapelfehler:</b> {0}. <b>{1}</b> umstellen
+board.warn.edges = • <b>{0} Kante(n)</b> unter Gurten ohne Kantenschutz
+board.warn.tension = • <b>{0} Gurt(e)</b> unter {1:0} daN: Ratsche spannen
+board.warn.missing = • <b>{0} Packstück(e)</b> nicht auf dem Lkw
+board.warn.more = + {0} weitere
+board.alerts = HINWEISE ZUR LADUNG:
+board.failed = NICHT FAHRBEREIT: {0} Mangel/Mängel gefunden
+board.passed = BESTANDEN: Alles geladen und gesichert!
+board.ready = Geladene Packstücke gesichert. Bereit zur FAHRT!
+board.button.check = Ladung prüfen
+board.button.hide = Ergebnis ausblenden
+
+# Tablet
+tablet.title = LADEAUFTRAG
+tablet.secure = sichern!
+tablet.done = Alles geladen und gesichert.
+tablet.done.test = Alles geladen. Ladung prüfen!
+
+# Infofeld über den Packstücken / tooltip above the boxes
+box.moving = Wird bewegt...
+box.stacking = Stapeln: {0}
+box.table = Bereit auf dem Tisch
+box.strapped = Verzurrt: erst Gurt entfernen
+box.test = Testmodus: an der Tafel prüfen
+box.offbed = Nicht auf der Ladefläche
+box.formfit = Formschluss OK
+box.straps = {0}x Gurt ({1:0} daN)
+box.on = Auf: {0}
+box.stackbroken = Stapelregel verletzt
+box.mat = Antirutschmatte {0:0} %
+box.matlow = Zu wenig Matte: {0:0} %
+box.removestrap = Gurt entfernen zum Bewegen
+box.unsecured = Ungesichert
+
+# Handhabungshinweise und Stapelregeln / handling marks and stacking rules
+rule.up = Oben
+rule.fragile = Zerbrechlich
+rule.nostack = Nicht stapeln
+rule.max = Max. {0:0} kg Auflast
+rule.nothing = Nichts daraufstellen
+rule.sticker = MAX. {0:0} kg
+stack.nostack = {0} darf nicht gestapelt werden
+stack.fragile = {0} ist zerbrechlich, nichts daraufstellen
+stack.overload = {0} trägt max. {1:0} kg ({2:0} kg liegen auf)
+stack.heavy = Schwer auf leicht: {0} ({1:0} kg) auf {2} ({3:0} kg)
+
+# Ratsche / ratchet
+strap.pump = Hebel pumpen
+
+# Packstücke: links der Name aus dem Spiel, rechts der angezeigte Name / cargo names
+cargo.Palette Kartons = Palette Kartons
+cargo.Holzkiste = Holzkiste
+cargo.Hohe Kiste = Hohe Kiste
+cargo.Gitterbox = Gitterbox
+cargo.Karton mittel = Karton mittel
+
+# Texte in den Szenen: links das englische Original / texts placed in the scenes
+scene.RESET = NEUSTART
+scene.Play = Starten
+scene.Levels = Level
+scene.Settings = Einstellungen
+scene.Quit = Beenden
+scene.Back = Zurück
+scene.Show = Zeigen
+scene.Practice = Üben
+scene.Test = Test
+scene.Level 1 = Level 1
+scene.Level 2 = Level 2
+scene.Level 3 = Level 3
+scene.Level 4 = Level 4
+
+# Infofeld über Gurt, Matte und Kantenschutz / tooltips for strap, mat and edge protector
+strap.name = Zurrgurt
+strap.facts = Vorspannkraft bis {0:0} daN
+strap.how = An einem gelben Ring einhängen
+strap.hook = <b>Grip</b> weiter halten, zu einem Ring gehen
+strap.trigger = <b>Trigger</b> drücken: einhängen
+strap.choose = Ring gegenüber wählen, dann <b>Trigger</b>
+strap.nocargo = Kein Packstück unter dem Gurt
+strap.holds = Gesicherte Packstücke: {0}
+strap.edges = Kanten ohne Schutz: {0}
+strap.full = Voll gespannt
+strap.crank = <b>Grip</b> am Hebel halten und pumpen
+strap.remove = <b>Trigger</b> 1 Sekunde halten: Gurt entfernen
+mat.name = Antirutschmatte
+mat.facts = {0:0.0} × {1:0.00} m
+mat.friction = Reibwert {0:0.0} (ohne Matte {1:0.0})
+mat.how = Vor dem Beladen quer auslegen
+mat.carry = <b>Grip</b> weiter halten, über die Ladefläche
+mat.release = <b>Grip</b> loslassen: ausrollen
+mat.blocked = Kein Platz: Packstück oder Matte im Weg
+mat.placed = <b>Grip</b> halten: aufrollen
+mat.covered = Erst das Packstück wegnehmen
+edge.name = Kantenschutz
+item.take = <b>Grip</b> halten: nehmen
+edge.facts = Schützt Gurt und Ladung
+edge.how = An die Kante unter einem Gurt setzen
+edge.carry = <b>Grip</b> weiter halten, an die Gurtkante
+edge.release = <b>Grip</b> loslassen: aufsetzen
+edge.placed = <b>Grip</b> halten: abnehmen

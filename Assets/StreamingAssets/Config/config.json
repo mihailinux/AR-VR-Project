@@ -1,0 +1,37 @@
+{
+    "version": 1,
+    "language": "en",
+
+    "boxes": [
+        { "id": "Palette Kartons", "widthM": 0.8, "heightM": 1.0, "lengthM": 1.2, "massKg": 600, "maxTopLoadKg": 400,  "thisWayUp": true,  "fragile": false, "noStack": false },
+        { "id": "Holzkiste",       "widthM": 0.8, "heightM": 0.9, "lengthM": 1.2, "massKg": 850, "maxTopLoadKg": 1000, "thisWayUp": true,  "fragile": false, "noStack": false },
+        { "id": "Hohe Kiste",      "widthM": 0.6, "heightM": 1.6, "lengthM": 0.8, "massKg": 300, "maxTopLoadKg": 0,    "thisWayUp": true,  "fragile": false, "noStack": true  },
+        { "id": "Gitterbox",       "widthM": 1.0, "heightM": 1.0, "lengthM": 1.2, "massKg": 400, "maxTopLoadKg": 1500, "thisWayUp": false, "fragile": false, "noStack": false },
+        { "id": "Karton mittel",   "widthM": 0.4, "heightM": 0.4, "lengthM": 0.6, "massKg": 20,  "maxTopLoadKg": 0,    "thisWayUp": true,  "fragile": true,  "noStack": false }
+    ],
+
+    "strap": {
+        "maxForceDaN": 500,
+        "forcePerStrokeDaN": 100,
+        "minForceDaN": 50,
+        "goodForceDaN": 200
+    },
+
+    "mat": {
+        "minCoverage": 0.35
+    },
+
+    "formFit": {
+        "maxGapM": 0.08
+    },
+
+    "friction": {
+        "withoutMat": 0.3,
+        "withMat": 0.6
+    },
+
+    "curve": {
+        "speedKmh": 50,
+        "radiusM": 30
+    }
+}
