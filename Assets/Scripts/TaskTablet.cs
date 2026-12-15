@@ -1,14 +1,17 @@
 using System.Collections;
 using System.Text;
 using TMPro;
+using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 /// <summary>
 /// Task tablet (the "task card" from the requirements): lists the cargo that has to be loaded.
-/// It rests on a small stand next to the start spot. Grab it with either hand to read it;
-/// let go and it glides back to its stand, so it can never be lost or dropped on the floor.
+/// It floats beside the player like an open window. Grab it with either hand and let go anywhere:
+/// it stays there, turned toward the player, and comes along when the player teleports or turns.
+/// The reset button brings it back to its first place.
+/// Above the list it shows the next step from <see cref="StepGuide"/>, when that is switched on.
 /// Each line ticks itself off as the job gets done:
 ///   [ ]  not loaded yet
 ///   [•]  on the truck, still needs securing (form-fit or a tensioned strap)
@@ -20,18 +23,15 @@ public class TaskTablet : MonoBehaviour
 {
     public static TaskTablet Instance { get; private set; }
 
-    // Size of the screen in metres (about a small tablet)
-    const float W = 0.28f, H = 0.21f;
+    // Size of the screen in metres (about a large tablet)
+    const float W = 0.34f, H = 0.27f;
 
-    // Stand: foot position on the dock, front-right of the start spot (within arm's reach of it;
-    // the supply table is on the left)
-    public static Vector3 StandPosition = new Vector3(0.55f, 0.10f, -3.85f);
-    // The spot the resting tablet is turned toward (the player's head at the start)
-    public static Vector3 StandFacing = new Vector3(0f, 1.5f, -4.23f);
-    const float StandHeight = 1.0f;
-    const float RestLift = H * 0.5f;   // tablet centre above the top of the stand
-    const float RestTiltDeg = 35f;     // leaned back so the screen faces up toward the eyes
-    const float ReturnSeconds = 0.3f;
+    /// <summary>Height of the work platform.</summary>
+    public const float FloorY = 0.10f;
+
+    // First place, seen from the player: to the right of the view, so it covers neither table nor truck
+    const float Ahead = 0.46f, Aside = 0.40f, BelowEyes = 0.28f;
+    const float MoveSeconds = 0.3f;
 
     // Pose in the hand while held: just above and in front of the controller,
     // tilted so the screen faces the eyes when the hand is held in front of the chest.
@@ -39,14 +39,16 @@ public class TaskTablet : MonoBehaviour
     static readonly Vector3 HandEuler = new Vector3(45f, 0f, 0f);
 
 
-    TextMeshPro text;
+    TextMeshPro text;       // the list
+    TextMeshPro stepText;   // the next step, above it
+    StepGuide guide;
+    string lastStep;
     float nextRefresh;
     string lastText;
 
     XRGrabInteractable grab;
-    Vector3 restPos;
-    Quaternion restRot;
-    Coroutine returning;
+    Transform player;       // XR rig: moves when the player teleports or turns, not when they walk
+    Coroutine moving;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void HookSceneLoads()
@@ -69,9 +71,15 @@ public class TaskTablet : MonoBehaviour
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
         Build();
-        BuildStand();
         MakeGrabbable();
+        guide = gameObject.AddComponent<StepGuide>();
         Refresh();
+    }
+
+    IEnumerator Start()
+    {
+        yield return new WaitForSeconds(0.3f);   // until the headset reports where the head is
+        ComeToPlayer();
     }
 
     void OnDestroy()
@@ -79,43 +87,97 @@ public class TaskTablet : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
-    // ---------- Stand and grabbing ----------
+    // ---------- Floating and grabbing ----------
 
-    void BuildStand()
+    /// <summary>Floats to its first place beside the player.</summary>
+    public void ComeToPlayer()
     {
-        // Where the tablet rests: on top of the stand, turned toward the start spot
-        Vector3 away = StandPosition - StandFacing;
-        away.y = 0f;
-        Quaternion yaw = Quaternion.LookRotation(away.normalized, Vector3.up);
-        restRot = yaw * Quaternion.Euler(RestTiltDeg, 0f, 0f);
-        restPos = StandPosition + Vector3.up * (StandHeight + RestLift);
-        transform.SetPositionAndRotation(restPos, restRot);
+        var cam = Camera.main;
+        if (cam == null || grab.isSelected) return;
+        if (player == null)
+        {
+            var rig = FindAnyObjectByType<XROrigin>();
+            if (rig != null) player = rig.transform;
+        }
+        transform.SetParent(player, true);
 
-        var mat = new Material(RuntimeMaterials.UnlitColorShader) { color = new Color(0.25f, 0.27f, 0.3f) };
-        var stand = new GameObject("TabletStand").transform;
-        stand.SetPositionAndRotation(StandPosition, yaw);
-        StandPart(stand, PrimitiveType.Cylinder, new Vector3(0f, StandHeight * 0.5f, 0.04f), new Vector3(0.04f, StandHeight * 0.5f, 0.04f), Quaternion.identity, mat);
-        StandPart(stand, PrimitiveType.Cube, new Vector3(0f, 0.01f, 0.04f), new Vector3(0.22f, 0.02f, 0.22f), Quaternion.identity, mat);
-        // Slanted rest plate behind the tablet and a small lip under its bottom edge
-        Quaternion tilt = Quaternion.Euler(RestTiltDeg, 0f, 0f);
-        StandPart(stand, PrimitiveType.Cube, new Vector3(0f, StandHeight + RestLift, 0f) + tilt * new Vector3(0f, 0f, 0.008f),
-                  new Vector3(W * 0.8f, H * 0.8f, 0.006f), tilt, mat);
-        StandPart(stand, PrimitiveType.Cube, new Vector3(0f, StandHeight + RestLift, 0f) + tilt * new Vector3(0f, -(H * 0.5f + 0.012f), -0.004f),
-                  new Vector3(W * 0.9f, 0.006f, 0.022f), tilt, mat);
+        Vector3 fwd = cam.transform.forward;
+        fwd.y = 0f;
+        fwd = fwd.sqrMagnitude > 0.001f ? fwd.normalized : Vector3.forward;
+        MoveTo(cam.transform.position + fwd * Ahead + Vector3.Cross(Vector3.up, fwd) * Aside + Vector3.down * BelowEyes);
     }
 
-    static void StandPart(Transform parent, PrimitiveType type, Vector3 localPos, Vector3 scale, Quaternion localRot, Material mat)
+    float hiddenSince = -1f;
+    static readonly RaycastHit[] viewHits = new RaycastHit[16];
+
+    // After a teleport the tablet can end up behind the trailer's front wall or inside a box.
+    // When it stays hidden for a moment, it moves to the nearest place where it can be seen.
+    void KeepInSight()
     {
-        var go = RuntimeMaterials.Primitive(type);
-        go.name = "StandPart";
-        Destroy(go.GetComponent<Collider>());
-        go.transform.SetParent(parent, false);
-        go.transform.localPosition = localPos;
-        go.transform.localRotation = localRot;
-        go.transform.localScale = scale;
-        var r = go.GetComponent<Renderer>();
-        r.sharedMaterial = mat;
-        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        var cam = Camera.main;
+        if (cam == null || player == null || grab.isSelected || moving != null) { hiddenSince = -1f; return; }
+        Vector3 eye = cam.transform.position, off = transform.position - eye;
+        if (InSight(eye, off)) { hiddenSince = -1f; return; }
+        if (hiddenSince < 0f) { hiddenSince = Time.time; return; }
+        if (Time.time - hiddenSince < 0.5f) return;
+        hiddenSince = -1f;
+
+        // The other side of the view, and both sides closer to the player
+        Vector3 fwd = cam.transform.forward;
+        fwd.y = 0f;
+        Vector3 other = off - 2f * Vector3.Dot(off, Vector3.Cross(Vector3.up, fwd.normalized)) * Vector3.Cross(Vector3.up, fwd.normalized);
+        foreach (Vector3 o in new[] { off * 0.75f, other, other * 0.75f, off * 0.55f, other * 0.55f })
+            if (InSight(eye, o)) { MoveTo(eye + o); return; }
+    }
+
+    // Fixed things only (truck, loaded boxes, hall): hands and tools may pass in front of it
+    bool InSight(Vector3 eye, Vector3 off)
+    {
+        Vector3 side = Vector3.Cross(Vector3.up, off).normalized * (W * 0.5f);
+        for (int k = -1; k <= 1; k++)
+        {
+            Vector3 d = off + side * k;
+            int n = Physics.RaycastNonAlloc(eye, d, viewHits, d.magnitude, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < n; i++)
+            {
+                var c = viewHits[i].collider;
+                if (c.transform.IsChildOf(transform) || c.transform.IsChildOf(player)) continue;
+                var box = c.GetComponentInParent<CargoItem>();
+                if (box != null ? box.placedOnBed && !box.isHeld
+                    : c.attachedRigidbody == null && (!c.isTrigger || c.name == "MiniFrontWall")) return false;
+            }
+        }
+        return true;
+    }
+
+    // Glides to a place and turns its screen to the player's eyes
+    void MoveTo(Vector3 worldPos)
+    {
+        if (moving != null) StopCoroutine(moving);
+        moving = StartCoroutine(Glide(worldPos));
+    }
+
+    IEnumerator Glide(Vector3 worldPos)
+    {
+        var cam = Camera.main;
+        Quaternion worldRot = transform.rotation;
+        Vector3 look = cam != null ? worldPos - cam.transform.position : Vector3.zero;
+        if (look.sqrMagnitude > 0.001f) worldRot = Quaternion.LookRotation(look);
+
+        // In the rig's space, so a teleport during the glide doesn't leave it behind
+        Transform p = transform.parent;
+        Vector3 p0 = transform.localPosition, p1 = p != null ? p.InverseTransformPoint(worldPos) : worldPos;
+        Quaternion r0 = transform.localRotation, r1 = p != null ? Quaternion.Inverse(p.rotation) * worldRot : worldRot;
+        for (float t = 0f; t < MoveSeconds; t += Time.deltaTime)
+        {
+            float u = Mathf.SmoothStep(0f, 1f, t / MoveSeconds);
+            transform.localPosition = Vector3.Lerp(p0, p1, u);
+            transform.localRotation = Quaternion.Slerp(r0, r1, u);
+            yield return null;
+        }
+        transform.localPosition = p1;
+        transform.localRotation = r1;
+        moving = null;
     }
 
     void MakeGrabbable()
@@ -141,26 +203,21 @@ public class TaskTablet : MonoBehaviour
         grab.movementType = XRBaseInteractable.MovementType.Instantaneous;
         grab.selectEntered.AddListener(_ =>
         {
-            if (returning != null) { StopCoroutine(returning); returning = null; }
+            if (moving != null) { StopCoroutine(moving); moving = null; }
         });
         grab.selectExited.AddListener(_ =>
         {
-            if (!grab.isSelected && isActiveAndEnabled) returning = StartCoroutine(ReturnToStand());
+            if (!grab.isSelected && isActiveAndEnabled) StartCoroutine(StayHere());
         });
     }
 
-    IEnumerator ReturnToStand()
+    // Let go: stays where it is, only turns to the player. The grab puts the old parent back first.
+    IEnumerator StayHere()
     {
-        Vector3 p0 = transform.position;
-        Quaternion r0 = transform.rotation;
-        for (float t = 0f; t < ReturnSeconds; t += Time.deltaTime)
-        {
-            float u = Mathf.SmoothStep(0f, 1f, t / ReturnSeconds);
-            transform.SetPositionAndRotation(Vector3.Lerp(p0, restPos, u), Quaternion.Slerp(r0, restRot, u));
-            yield return null;
-        }
-        transform.SetPositionAndRotation(restPos, restRot);
-        returning = null;
+        yield return null;
+        if (grab.isSelected) yield break;
+        if (player != null && transform.parent != player) transform.SetParent(player, true);
+        MoveTo(transform.position);
     }
 
     // ---------- Construction ----------
@@ -184,17 +241,41 @@ public class TaskTablet : MonoBehaviour
         Part("TabletCamera", RoundedSlab(0.0035f, 0.0035f, 0.0006f, 0.00175f, 4),
              new Vector3(0f, H * 0.5f + bezel * 0.5f, -depth * 0.5f - 0.0003f), lensMat);
 
-        var textGo = new GameObject("TabletText");
-        textGo.transform.SetParent(transform, false);
-        textGo.transform.localPosition = new Vector3(0f, 0f, -depth * 0.5f - 0.0012f);
-        text = textGo.AddComponent<TextMeshPro>();
-        text.rectTransform.sizeDelta = new Vector2(W - 0.018f, H - 0.014f);
-        text.alignment = TextAlignmentOptions.TopLeft;
-        text.enableAutoSizing = true;
-        text.fontSizeMin = 0.08f;
-        text.fontSizeMax = 0.19f;
-        text.color = new Color(0.9f, 0.92f, 0.95f);
-        text.textWrappingMode = TextWrappingModes.Normal;
+        float z = -depth * 0.5f - 0.0012f;
+        text = MakeText("TabletText", z, 0.19f);
+        stepText = MakeText("TabletStep", z, 0.23f);
+    }
+
+    TextMeshPro MakeText(string name, float z, float maxSize)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(transform, false);
+        go.transform.localPosition = new Vector3(0f, 0f, z);
+        var t = go.AddComponent<TextMeshPro>();
+        t.alignment = TextAlignmentOptions.TopLeft;
+        t.enableAutoSizing = true;
+        t.fontSizeMin = 0.08f;
+        t.fontSizeMax = maxSize;
+        t.color = new Color(0.9f, 0.92f, 0.95f);
+        t.textWrappingMode = TextWrappingModes.Normal;
+        return t;
+    }
+
+    // The step gets the top part of the screen, the list the rest
+    void Layout(bool withStep)
+    {
+        const float stepH = 0.105f, pad = 0.007f;
+        float listH = H - 2f * pad - (withStep ? stepH + pad : 0f);
+        stepText.gameObject.SetActive(withStep);
+        Place(stepText, H * 0.5f - pad, stepH);
+        Place(text, -H * 0.5f + pad + listH, listH);
+    }
+
+    static void Place(TextMeshPro t, float top, float height)
+    {
+        t.rectTransform.sizeDelta = new Vector2(W - 0.02f, height);
+        Vector3 p = t.transform.localPosition;
+        t.transform.localPosition = new Vector3(0f, top - height * 0.5f, p.z);
     }
 
     void Part(string name, Mesh mesh, Vector3 localPos, Material mat)
@@ -270,11 +351,22 @@ public class TaskTablet : MonoBehaviour
         if (Time.time < nextRefresh) return;
         nextRefresh = Time.time + 0.25f;
         Refresh();
+        KeepInSight();
     }
 
     void Refresh()
     {
         if (text == null) return;
+
+        string next = guide != null ? guide.StepText : null;
+        if (next != lastStep || lastText == null)
+        {
+            lastStep = next;
+            bool show = !string.IsNullOrEmpty(next);
+            Layout(show);
+            if (show) stepText.text = $"<size=75%><b><color=#60A5FA>{Texts.Get("guide.next")}</color></b></size>\n{next}";
+        }
+
         bool hints = SessionState.ShowHints;
 
         int total = 0, done = 0;

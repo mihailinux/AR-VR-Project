@@ -38,5 +38,6 @@ public class ResetButton : MonoBehaviour
         if (spawner != null) spawner.SpawnAll();
         if (strapSpawner != null) strapSpawner.ResetAllStraps();
         if (CargoManifestBoard.Instance != null) CargoManifestBoard.Instance.HideResults();
+        if (TaskTablet.Instance != null) TaskTablet.Instance.ComeToPlayer();
     }
 }

@@ -19,6 +19,11 @@ public class StrapSpawner : MonoBehaviour
     private EdgeProtector currentTableProtector;
     private AntiSlipMat currentTableMat;
 
+    // The ones waiting on the table. Read by the step guide.
+    public MiniStrapRoll TableRoll => currentTableRoll;
+    public EdgeProtector TableProtector => currentTableProtector;
+    public AntiSlipMat TableMat => currentTableMat;
+
     void Start()
     {
         if (supplyTable == null)

@@ -82,6 +82,7 @@ cargo.Karton mittel = Karton mittel
 
 # Texte in den Szenen: links das englische Original / texts placed in the scenes
 scene.RESET = NEUSTART
+scene.MENU = MENÜ
 scene.Play = Starten
 scene.Levels = Level
 scene.Settings = Einstellungen
@@ -127,3 +128,44 @@ edge.placed = <b>Grip</b> halten: abnehmen
 # Hauptmenü / main menu
 menu.randomboxes.on = Kisten zufällig: <b>An</b>
 menu.randomboxes.off = Kisten zufällig: <b>Aus</b>
+menu.back.confirm = Nochmal drücken
+menu.play = Start  <size=70%>({0})</size>
+menu.mode.show = Zeigen: volle Hilfe
+menu.mode.practice = Üben: etwas Hilfe
+menu.mode.test = Test: keine Hilfe
+
+# Schritt-für-Schritt-Anleitung (Tablet, Pfeil, Schilder am Controller)
+guide.next = NÄCHSTER SCHRITT
+guide.teleport = Geh zum Lkw: <b>B</b> halten (linke Hand <b>Y</b>), auf den Boden unter dem Pfeil zeigen und loslassen.
+guide.teleport.first = Lerne zuerst dich zu bewegen: Halte <b>B</b> (linke Hand <b>Y</b>), zeige auf den Boden unter dem Pfeil am LKW und lass los.
+guide.vague.mat = Die erste Ladung braucht etwas darunter, damit sie nicht rutscht.
+guide.vague.box = Lade die nächste Kiste. Denk an die Reihenfolge.
+guide.vague.restack = Prüfe, wie deine Kisten gestapelt sind.
+guide.vague.strap = Sichere die Ladung auf dem LKW.
+guide.vague.edge = Schütze die Gurte dort, wo sie über Kanten laufen.
+guide.vague.pump = Sorge dafür, dass jeder Gurt fest genug ist.
+guide.vague.teleport = Geh zum LKW.
+guide.mat.take = Nimm eine Antirutschmatte (schwarze Rolle) vom Tisch. Matte {0} von {1}
+guide.mat.place = Halte die Matte unter dem Pfeil über die Ladefläche. Loslassen rollt sie aus.
+guide.box.take = Nimm dieses Packstück: <b>{0}</b>
+guide.box.place = Halte das Packstück über die Ladefläche. Loslassen setzt es ab.
+guide.box.place.mats = Halte das Packstück über die Matten. Loslassen setzt es ab.
+guide.restack = Nimm dieses Packstück wieder herunter. {0}
+guide.strap.take = Jetzt verzurren: <b>{0}</b>. Nimm den orangen Zurrgurt vom Tisch.
+guide.strap.early = Im Moment gibt es nichts zu verzurren. Lass den Gurt los.
+guide.strap.ring = Halte den Gurt fest und führe ihn zum gelben Zurrpunkt unter dem Pfeil.
+guide.strap.hook = Der Zurrpunkt ist grün. Drücke den <b>Trigger</b>, um den Gurt einzuhängen.
+guide.strap.over = Der Gurt läuft über das Packstück. Drücke noch einmal den <b>Trigger</b>.
+guide.strap.nocargo = Unter dem Gurt ist kein Packstück. Bewege die Hand am Lkw entlang zum Packstück.
+guide.edge.take = Der Gurt braucht einen Kantenschutz. Nimm den gelben vom Tisch.
+guide.edge.place = Halte den Kantenschutz an die rote Stelle und lass los.
+guide.edge.none = Alle Kanten sind geschützt. Lass ihn los.
+guide.pump.take = Spanne den Gurt: Greif den roten Ratschengriff.
+guide.pump = Festhalten und den Griff auf und ab bewegen: <b>{0:0} von {1:0} daN</b>
+guide.done = Gut gemacht! Alles ist geladen und gesichert.
+guide.btn.hold = GRIP: halten
+guide.btn.keep = GRIP: weiter halten
+guide.btn.letgo = GRIP: loslassen
+guide.btn.press = TRIGGER: drücken
+guide.btn.teleport = B: halten, loslassen
+guide.btn.teleport.left = Y: halten, loslassen

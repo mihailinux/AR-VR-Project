@@ -16,8 +16,8 @@ public class BedFrame : MonoBehaviour
     public Color markerColor = new Color(0.98f, 0.82f, 0.2f);      // free: yellow, stands out on the grey rail
     public Color markerHighlight = new Color(0.25f, 0.95f, 0.45f);  // target of the strap being aimed
     public Color markerUsed = new Color(0.9f, 0.3f, 0.1f);          // taken by a strap
-    [Tooltip("Height of the rings above the deck (top of the trailer's side rail), in mini-bed meters.")]
-    public float markerHeight = 0.014f;
+    [Tooltip("Height of the rings above the deck, in mini-bed meters. The side rail's outer lip is 0.032 high; lower rings are hidden behind it.")]
+    public float markerHeight = 0.032f;
 
     public float HalfWidth { get; private set; }
     public float HalfLength { get; private set; }
@@ -98,8 +98,8 @@ public class BedFrame : MonoBehaviour
                 ring.SetParent(root, false);
                 ring.localPosition = new Vector3(x, markerHeight, LashingZ[i]);
 
-                var plate = MakePart(ring, new Vector3(0f, 0.0015f, 0f), new Vector3(0.014f, 0.003f, 0.026f));
-                var loop = MakePart(ring, new Vector3(0f, 0.007f, 0f), new Vector3(0.005f, 0.01f, 0.018f));
+                var plate = MakePart(ring, new Vector3(0f, 0.002f, 0f), new Vector3(0.020f, 0.004f, 0.036f));
+                var loop = MakePart(ring, new Vector3(0f, 0.010f, 0f), new Vector3(0.007f, 0.014f, 0.025f));
                 markers[side].Add(plate);
                 markers[side].Add(loop);
             }

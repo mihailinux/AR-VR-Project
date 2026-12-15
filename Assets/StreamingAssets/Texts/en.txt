@@ -82,6 +82,7 @@ cargo.Karton mittel = Medium carton
 
 # Texte in den Szenen: links das englische Original / texts placed in the scenes
 scene.RESET = RESET
+scene.MENU = MENU
 scene.Play = Play
 scene.Levels = Levels
 scene.Settings = Settings
@@ -127,3 +128,44 @@ edge.placed = Hold <b>Grip</b>: take off
 # Hauptmenü / main menu
 menu.randomboxes.on = Random boxes: <b>On</b>
 menu.randomboxes.off = Random boxes: <b>Off</b>
+menu.back.confirm = Press again
+menu.play = Play  <size=70%>({0})</size>
+menu.mode.show = Show: full help
+menu.mode.practice = Practice: some help
+menu.mode.test = Test: no help
+
+# Step-by-step guide (tablet, arrow, signs on the controller)
+guide.next = NEXT STEP
+guide.teleport = Go to the truck: hold <b>B</b> (left hand <b>Y</b>), point at the floor under the arrow and let go.
+guide.teleport.first = First, learn to move: hold <b>B</b> (left hand <b>Y</b>), point at the floor under the arrow by the truck and let go.
+guide.vague.mat = The first load needs something under it so it does not slide.
+guide.vague.box = Load the next box. Think about the order.
+guide.vague.restack = Check how your boxes are stacked.
+guide.vague.strap = Secure the load on the truck.
+guide.vague.edge = Protect the straps where they run over edges.
+guide.vague.pump = Make sure every strap is tight enough.
+guide.vague.teleport = Go to the truck.
+guide.mat.take = Take an anti-slip mat (black roll) from the table. Mat {0} of {1}
+guide.mat.place = Hold the mat over the truck bed, under the arrow. Let go to unroll it.
+guide.box.take = Take this box: <b>{0}</b>
+guide.box.place = Hold the box over the truck bed. Let go to put it down.
+guide.box.place.mats = Hold the box over the mats. Let go to put it down.
+guide.restack = Take this box off again. {0}
+guide.strap.take = Now tie down <b>{0}</b>. Take the orange strap from the table.
+guide.strap.early = Nothing to strap right now. Let go of the strap.
+guide.strap.ring = Keep holding the strap and move it to the yellow ring under the arrow.
+guide.strap.hook = The ring is green. Press the <b>Trigger</b> to hook the strap on.
+guide.strap.over = The strap runs over the box. Press the <b>Trigger</b> again to fix it.
+guide.strap.nocargo = There is no box under the strap. Move your hand along the truck to the box.
+guide.edge.take = The strap needs an edge protector. Take the yellow one from the table.
+guide.edge.place = Hold the protector on the red spot and let go.
+guide.edge.none = All edges are protected. Let go of it.
+guide.pump.take = Tighten the strap: grab the red ratchet handle.
+guide.pump = Keep holding and move the handle up and down: <b>{0:0} of {1:0} daN</b>
+guide.done = Well done! Everything is loaded and secured.
+guide.btn.hold = GRIP: hold
+guide.btn.keep = GRIP: keep holding
+guide.btn.letgo = GRIP: let go
+guide.btn.press = TRIGGER: press
+guide.btn.teleport = B: hold, let go
+guide.btn.teleport.left = Y: hold, let go

@@ -67,7 +67,7 @@ public class MiniStrapRoll : MonoBehaviour
     // ---------- Internals ----------
 
     const float RatchetDistance = 0.12f;   // ratchet axle this far up the belt from the ring (less on low cargo)
-    const float AnchorY = 0.018f;   // on the lashing ring, which sits on top of the trailer's side rail
+    static float AnchorY => BedFrame.Mini.markerHeight + 0.006f;   // on the lashing ring, which sits on top of the side rail
     const float ClickDegrees = 14f;
     const int ClicksPerStroke = 5;
     const float CrankMaxAngle = 75f;
@@ -309,6 +309,13 @@ public class MiniStrapRoll : MonoBehaviour
     int hookIndex = -1;      // ring on the near rail this roll is hooked to while carried
     int aimIndex = -1;       // ring that would be hooked next (highlighted)
     int farIndex = -1;       // ring chosen on the far rail
+
+    // Read by the step guide
+    public int HookedRing => hookIndex;
+    public bool IsAiming => aimIndex >= 0;
+    public bool PreviewHasCargo => ghostHasCargo;
+    public bool IsPumping => crankHand != null;
+    public Vector3 HandleWorld => crankPivot != null ? crankPivot.TransformPoint(new Vector3(0f, 0.1f, 0f)) : transform.position;
 
     public static bool IsLashingPointUsed(int side, int index, MiniStrapRoll except)
     {
@@ -588,8 +595,8 @@ public class MiniStrapRoll : MonoBehaviour
         feedRenderer.transform.localScale = new Vector3(1f, Mathf.Clamp01((span - axle) / StrapRatchet.FeedLength), 1f);
         tensionText.transform.localPosition = crankBase.localPosition + outward * 0.03f + Vector3.up * 0.155f;
 
-        // The ring sits partly inside the rail: hooks a little up the belt, so they stay visible
-        const float hookUp = 0.012f;
+        // Hooks sit just above the belt ends, gripping the rings
+        const float hookUp = 0.006f;
         nearHook.localPosition = PointFromNearEnd(hookUp);
         nearHook.localRotation = BeltRotation(PointFromNearEnd(0.03f) - localEndAnchor, 1f);
         Vector3 farDir = meshPts[1] - meshPts[0];

@@ -15,10 +15,19 @@ public static class SessionState
     }
 
     // What each mode turns on (chosen in the main menu):
-    //   Show     - everything visible, plus edge-protector markers on every unprotected edge.
-    //   Practice - the normal helpers: colours, tooltips, live manifest alerts.
+    //   Show     - everything visible, plus the full step guide and edge-protector markers on every unprotected edge.
+    //   Practice - the normal helpers: colours, tooltips, live manifest alerts, next step on the tablet.
     //   Test     - no status colours or alerts; the trainee checks
     //              their load with the "Check my load" button on the manifest board.
+
+    // The step-by-step guide (StepGuide). These two lines decide where it is on; to keep it to a
+    // warm-up level later, only they have to change.
+
+    /// <summary>The next step as text on the tablet.</summary>
+    public static bool ShowSteps => Phase != Phase.Test;
+
+    /// <summary>The arrow in the hall and the lit-up controller buttons.</summary>
+    public static bool ShowPointers => Phase == Phase.Show;
 
     /// <summary>Status colours on cargo, tooltip status lines and live manifest alerts.</summary>
     public static bool ShowHints => Phase != Phase.Test;
